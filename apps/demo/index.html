@@ -181,6 +181,7 @@
       pointer-events: none;
       background: linear-gradient(135deg, rgba(89, 171, 255, 0.45), rgba(127, 123, 255, 0.25), rgba(255, 255, 255, 0.08));
       -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
       -webkit-mask-composite: xor;
       mask-composite: exclude;
       opacity: 0.85;
@@ -564,6 +565,211 @@
       word-break: break-word;
     }
 
+    .tab-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      width: fit-content;
+      margin-bottom: 0.95rem;
+      padding: 0.28rem;
+      border-radius: 999px;
+      border: 1px solid rgba(170, 190, 225, 0.2);
+      background: rgba(13, 18, 30, 0.72);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .tab-btn {
+      border: 0;
+      border-radius: 999px;
+      padding: 0.52rem 0.88rem;
+      background: transparent;
+      color: #c6d6f3;
+      font: inherit;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background var(--ease), color var(--ease), transform var(--ease);
+    }
+
+    .tab-btn:hover {
+      color: #eff5ff;
+      transform: translateY(-1px);
+    }
+
+    .tab-btn.active {
+      color: #ffffff;
+      background: linear-gradient(120deg, rgba(74, 164, 255, 0.38), rgba(127, 123, 255, 0.38));
+      box-shadow: 0 8px 20px rgba(65, 124, 255, 0.26);
+    }
+
+    .tab-panel[hidden] {
+      display: none !important;
+    }
+
+    .docs-hero {
+      padding: 1.1rem 1.2rem;
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(172, 191, 225, 0.2);
+      background: var(--surface-strong);
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 0.95rem;
+    }
+
+    .docs-hero h2 {
+      margin: 0 0 0.4rem;
+      font-size: 1.22rem;
+      letter-spacing: -0.01em;
+    }
+
+    .docs-hero p {
+      margin: 0;
+      color: var(--text-dim);
+      font-size: 0.92rem;
+      line-height: 1.55;
+      max-width: 72ch;
+    }
+
+    .docs-grid {
+      display: grid;
+      gap: 1rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .doc-card {
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(172, 191, 225, 0.2);
+      background: var(--surface);
+      backdrop-filter: blur(14px);
+      box-shadow: var(--shadow-sm);
+      padding: 1rem;
+      min-width: 0;
+    }
+
+    .doc-card.full {
+      grid-column: 1 / -1;
+    }
+
+    .doc-card h3 {
+      margin: 0 0 0.45rem;
+      font-size: 0.96rem;
+      letter-spacing: -0.01em;
+    }
+
+    .doc-card p {
+      margin: 0 0 0.55rem;
+      color: var(--text-dim);
+      font-size: 0.84rem;
+      line-height: 1.52;
+    }
+
+    .doc-list {
+      margin: 0;
+      padding-left: 1rem;
+      display: grid;
+      gap: 0.36rem;
+      color: #d6e2fb;
+      font-size: 0.82rem;
+      line-height: 1.46;
+    }
+
+    .doc-list strong {
+      color: #f2f7ff;
+      font-weight: 700;
+    }
+
+    .code-block {
+      margin: 0.6rem 0 0;
+      border: 1px solid rgba(170, 190, 225, 0.16);
+      border-radius: 12px;
+      background: rgba(10, 14, 23, 0.92);
+      padding: 0.7rem;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.74rem;
+      line-height: 1.52;
+      color: #c6ddff;
+      white-space: pre;
+    }
+
+    .token-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.5rem;
+      margin-top: 0.56rem;
+    }
+
+    .token-item {
+      border: 1px solid rgba(170, 190, 225, 0.16);
+      border-radius: 10px;
+      background: rgba(15, 22, 35, 0.84);
+      padding: 0.55rem 0.62rem;
+      min-width: 0;
+    }
+
+    .token-item span {
+      display: block;
+    }
+
+    .framework-pills {
+      display: flex;
+      gap: 0.45rem;
+      flex-wrap: wrap;
+      margin: 0.55rem 0 0.7rem;
+    }
+
+    .framework-pill {
+      border: 1px solid rgba(170, 190, 225, 0.26);
+      border-radius: 999px;
+      padding: 0.34rem 0.62rem;
+      background: rgba(16, 22, 35, 0.68);
+      color: #c9daf9;
+      font: inherit;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background var(--ease), border-color var(--ease), color var(--ease), transform var(--ease);
+    }
+
+    .framework-pill:hover {
+      color: #f5f9ff;
+      border-color: rgba(120, 182, 255, 0.55);
+      transform: translateY(-1px);
+    }
+
+    .framework-pill.active {
+      background: linear-gradient(120deg, rgba(74, 164, 255, 0.36), rgba(127, 123, 255, 0.36));
+      border-color: rgba(140, 190, 255, 0.62);
+      color: #ffffff;
+      box-shadow: 0 8px 20px rgba(67, 131, 255, 0.24);
+    }
+
+    .framework-snippet {
+      display: none;
+    }
+
+    .framework-snippet.active {
+      display: block;
+    }
+
+    .token-name {
+      color: #9fb3db;
+      font-size: 0.66rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 0.24rem;
+      font-weight: 700;
+    }
+
+    .token-val {
+      font-size: 0.8rem;
+      color: #e6f0ff;
+      overflow-wrap: anywhere;
+    }
+
     .panel-pulse {
       animation: pulse 280ms ease;
     }
@@ -592,6 +798,9 @@
       .trace-header {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
+      .docs-grid {
+        grid-template-columns: 1fr;
+      }
     }
 
     @media (max-width: 680px) {
@@ -616,11 +825,26 @@
       .input-row {
         grid-template-columns: 1fr;
       }
+      .token-grid {
+        grid-template-columns: 1fr;
+      }
+      .tab-switcher {
+        width: 100%;
+      }
+      .tab-btn {
+        flex: 1;
+      }
     }
   </style>
 </head>
 <body>
   <main class="shell">
+    <nav class="tab-switcher" aria-label="Demo tabs">
+      <button id="tabShowcase" class="tab-btn active" aria-selected="true">Showcase</button>
+      <button id="tabDocs" class="tab-btn" aria-selected="false">Documentation</button>
+    </nav>
+
+    <section id="showcasePanel" class="tab-panel">
     <section class="hero">
       <div class="hero-head">
         <div>
@@ -651,7 +875,9 @@
                 <option value="hls">HLS</option>
                 <option value="dash">DASH</option>
                 <option value="mp4">MP4</option>
+                <option value="av1">AV1 (DASH)</option>
                 <option value="live">Live</option>
+                <option value="custom">Custom</option>
                 <option value="sintel-hls">Sintel HLS (multi-audio + subtitles)</option>
                 <option value="sintel-dash">Sintel DASH (multi-audio + subtitles)</option>
               </select>
@@ -694,7 +920,7 @@
                 <span class="toggle-hint">Toggle internal diagnostics UI</span>
               </div>
               <label class="switch">
-                <input type="checkbox" id="devtoolsToggle" checked />
+                <input type="checkbox" id="devtoolsToggle" />
                 <span class="slider"></span>
               </label>
             </div>
@@ -752,6 +978,196 @@
           <h2>Event Log</h2>
           <p>Timestamped runtime events with severity-aware coloring.</p>
           <ul id="eventLog" class="event-list"></ul>
+        </article>
+      </div>
+    </section>
+    </section>
+
+    <section id="docsPanel" class="tab-panel" hidden>
+      <header class="docs-hero">
+        <h2>Flux Player Usage & Full Documentation</h2>
+        <p>This tab documents every visible element in the demo, core playback APIs, source options, event flow, and full theme customization using the theme engine token model.</p>
+      </header>
+
+      <div class="docs-grid">
+        <article class="doc-card full">
+          <h3>Quick Start</h3>
+          <p>Use <strong>@flux/player</strong> to create a player instance, then load a source. Optional thumbnail VTT enables hover preview thumbnails.</p>
+          <div class="framework-pills" role="tablist" aria-label="Framework embed options">
+            <button class="framework-pill active" data-framework="react" aria-selected="true">React</button>
+            <button class="framework-pill" data-framework="svelte" aria-selected="false">Svelte</button>
+            <button class="framework-pill" data-framework="vanilla" aria-selected="false">Vanilla HTML</button>
+            <button class="framework-pill" data-framework="hybrid" aria-selected="false">Hybrid</button>
+          </div>
+
+          <pre class="code-block framework-snippet active" data-framework-snippet="react">import { useEffect } from 'react';
+import { createPlayer } from '@flux/player';
+
+export function PlayerView() {
+  useEffect(() => {
+    const player = createPlayer('#player-root', {
+      source: {
+        src: 'https://example.com/stream.m3u8',
+        thumbnailVtt: 'https://example.com/thumbs.vtt'
+      },
+      theme: 'dark'
+    });
+    return () => player.destroy();
+  }, []);
+
+  return &lt;div id="player-root" style={{ height: 420 }} /&gt;;
+}</pre>
+
+          <pre class="code-block framework-snippet" data-framework-snippet="svelte">&lt;script lang="ts"&gt;
+  import { onMount } from 'svelte';
+  import { createPlayer } from '@flux/player';
+
+  let host: HTMLDivElement;
+  onMount(() => {
+    const player = createPlayer(host, {
+      source: { src: 'https://example.com/stream.mpd' },
+      theme: 'light'
+    });
+    return () =&gt; player.destroy();
+  });
+&lt;/script&gt;
+
+&lt;div bind:this={host} style="height:420px" /&gt;</pre>
+
+          <pre class="code-block framework-snippet" data-framework-snippet="vanilla">&lt;div id="player" style="height:420px"&gt;&lt;/div&gt;
+&lt;script type="module"&gt;
+  import { createPlayer } from '@flux/player';
+
+  const player = createPlayer('#player', {
+    source: { src: 'https://example.com/video.mp4' },
+    theme: 'dark',
+    devtools: true
+  });
+&lt;/script&gt;</pre>
+
+          <pre class="code-block framework-snippet" data-framework-snippet="hybrid">import { createPlayer } from '@flux/player';
+
+// Framework controls the page, Flux controls playback region.
+const player = createPlayer('#player-root', {
+  source: {
+    src: 'https://example.com/stream.m3u8',
+    thumbnailVtt: 'https://example.com/thumbs.vtt'
+  },
+  theme: {
+    base: 'light',
+    colors: { brandPrimary: '#6d4aff' }
+  }
+});
+
+// Later from your app state:
+player.setPlaybackRate(1.25);
+player.setTheme('dark');
+await player.load({ src: 'https://example.com/live.mpd' });</pre>
+        </article>
+
+        <article class="doc-card">
+          <h3>Showcase Elements</h3>
+          <ul class="doc-list">
+            <li><strong>Hero CTA:</strong> quick-load HLS, DASH, and Live stream presets.</li>
+            <li><strong>Control Panel:</strong> source preset selector, source URL loader, VTT URL field, speed selector, theme/devtools switches.</li>
+            <li><strong>Live Player Status:</strong> playback state, time, quality, audio, subtitle, live/DVR indicators.</li>
+            <li><strong>Event Log:</strong> timestamped runtime stream with info/warn/error severity.</li>
+            <li><strong>Session Trace:</strong> startup, rebuffer, bitrate, dropped-frame KPIs and QoE timeline bars.</li>
+          </ul>
+        </article>
+
+        <article class="doc-card">
+          <h3>Source & Stream Options</h3>
+          <ul class="doc-list">
+            <li><strong>HLS:</strong> adaptive HTTP Live Streaming source.</li>
+            <li><strong>DASH:</strong> MPEG-DASH adaptive source.</li>
+            <li><strong>AV1:</strong> AV1-over-DASH capability validation stream.</li>
+            <li><strong>MP4:</strong> progressive file playback.</li>
+            <li><strong>Live:</strong> low-latency CMAF live manifest.</li>
+            <li><strong>Sintel presets:</strong> multi-audio + subtitle tracks for track switching demos.</li>
+            <li><strong>thumbnailVtt:</strong> hover timeline thumbnail cues (single image or spritesheet).</li>
+          </ul>
+        </article>
+
+        <article class="doc-card full">
+          <h3>Playback API Surface</h3>
+          <p>Key player methods available in runtime.</p>
+          <pre class="code-block">player.load(source)
+player.play()
+player.pause()
+player.seek(seconds)
+player.setVolume(0..1)
+player.setMuted(boolean)
+player.setPlaybackRate(number)
+player.setQuality('auto' | level)
+player.setSubtitle(trackId | null)
+player.setAudioTrack(trackId)
+player.setTheme('dark' | 'light' | customTheme)
+player.getState()
+player.on(eventName, callback)</pre>
+        </article>
+
+        <article class="doc-card full">
+          <h3>Theme Engine: How To Modify Themes</h3>
+          <p>Theme engine works by applying CSS variables to the player root. You can switch preset themes instantly or merge token overrides onto a base theme.</p>
+          <pre class="code-block">// Preset switch
+player.setTheme('light');
+
+// Custom token override
+player.setTheme({
+  base: 'light',
+  colors: {
+    brandPrimary: '#7c3aed',
+    background: '#0f172a',
+    textPrimary: '#e2e8f0',
+    menuActive: 'rgba(124,58,237,0.14)'
+  },
+  radius: {
+    md: '12px',
+    lg: '18px'
+  },
+  spacing: {
+    md: '18px'
+  },
+  typography: {
+    fontFamily: '"Plus Jakarta Sans", sans-serif'
+  },
+  control: {
+    height: '42px',
+    iconSize: '22px'
+  }
+});</pre>
+
+          <div class="token-grid">
+            <div class="token-item"><span class="token-name">colors</span><span class="token-val">background, surface, textPrimary, brandPrimary, focus, danger...</span></div>
+            <div class="token-item"><span class="token-name">radius</span><span class="token-val">sm, md, lg, pill</span></div>
+            <div class="token-item"><span class="token-name">spacing</span><span class="token-val">xs, sm, md, lg</span></div>
+            <div class="token-item"><span class="token-name">typography</span><span class="token-val">fontFamily, fontSizeSm/Md/Lg, fontWeightMedium/Bold</span></div>
+            <div class="token-item"><span class="token-name">control</span><span class="token-val">height, iconSize</span></div>
+            <div class="token-item"><span class="token-name">Generated CSS Vars</span><span class="token-val">--flux-player-colors-*, --flux-player-typography-*, etc.</span></div>
+          </div>
+        </article>
+
+        <article class="doc-card">
+          <h3>State Fields (Common)</h3>
+          <ul class="doc-list">
+            <li><strong>status:</strong> idle, loading, ready, playing, paused, buffering, ended, error</li>
+            <li><strong>isLive / isDvr:</strong> live/DVR capability flags</li>
+            <li><strong>selectedQuality:</strong> active quality level or auto</li>
+            <li><strong>availableSubtitles:</strong> subtitle track list</li>
+            <li><strong>availableAudioTracks:</strong> audio track list</li>
+            <li><strong>source.thumbnailVtt:</strong> active VTT thumbnail manifest URL</li>
+          </ul>
+        </article>
+
+        <article class="doc-card">
+          <h3>Event Categories in Demo</h3>
+          <ul class="doc-list">
+            <li><strong>info:</strong> source loading, source loaded, preset/theme/speed updates</li>
+            <li><strong>warn:</strong> waiting/rebuffer related events</li>
+            <li><strong>error:</strong> recoverable or fatal playback errors</li>
+            <li><strong>analytics adapter:</strong> feeds QoE chart + KPI updates</li>
+          </ul>
         </article>
       </div>
     </section>

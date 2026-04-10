@@ -19,6 +19,10 @@ const LIVE_SOURCES = {
   cmafDash: 'https://cmafref.akamaized.net/cmaf/live-ull/2006350/akambr/out.mpd'
 };
 
+const AV1_SOURCES = {
+  dash: 'https://storage.googleapis.com/bitmovin-demos/av1/stream.mpd'
+};
+
 const sourceInput = document.getElementById('sourceUrl') as HTMLInputElement;
 const presetSelect = document.getElementById('presetSelect') as HTMLSelectElement;
 const vttInput = document.getElementById('vttUrl') as HTMLInputElement;
@@ -41,6 +45,12 @@ const kpiBitrate = document.getElementById('kpiBitrate') as HTMLElement;
 const kpiDropped = document.getElementById('kpiDropped') as HTMLElement;
 const traceChart = document.getElementById('traceChart') as HTMLElement;
 const traceFootnote = document.getElementById('traceFootnote') as HTMLElement;
+const tabShowcase = document.getElementById('tabShowcase') as HTMLButtonElement;
+const tabDocs = document.getElementById('tabDocs') as HTMLButtonElement;
+const showcasePanel = document.getElementById('showcasePanel') as HTMLElement;
+const docsPanel = document.getElementById('docsPanel') as HTMLElement;
+const frameworkPills = Array.from(document.querySelectorAll('.framework-pill')) as HTMLButtonElement[];
+const frameworkSnippets = Array.from(document.querySelectorAll('.framework-snippet')) as HTMLElement[];
 
 const controlCard = document.getElementById('controlCard') as HTMLElement;
 const statusCard = document.getElementById('statusCard') as HTMLElement;
@@ -62,7 +72,9 @@ const PRESET_MAP: Record<string, string> = {
   hls: DEMO_SOURCES.hls,
   dash: DEMO_SOURCES.dash,
   mp4: DEMO_SOURCES.mp4,
+  av1: AV1_SOURCES.dash,
   live: LIVE_SOURCES.cmafDash,
+  custom: '',
   'sintel-hls': SINTEL_SOURCES.hls,
   'sintel-dash': SINTEL_SOURCES.dash,
 };
@@ -104,6 +116,34 @@ const formatTime = (secs: number) => {
 const pulsePanel = (el: HTMLElement) => {
   el.classList.remove('panel-pulse');
   window.requestAnimationFrame(() => el.classList.add('panel-pulse'));
+};
+
+const setActiveTab = (tab: 'showcase' | 'docs') => {
+  const showcase = tab === 'showcase';
+  showcasePanel.hidden = !showcase;
+  docsPanel.hidden = showcase;
+
+  tabShowcase.classList.toggle('active', showcase);
+  tabDocs.classList.toggle('active', !showcase);
+  tabShowcase.setAttribute('aria-selected', String(showcase));
+  tabDocs.setAttribute('aria-selected', String(!showcase));
+
+  if (showcase) {
+    pulsePanel(controlCard);
+    pulsePanel(statusCard);
+  }
+};
+
+const setActiveFramework = (framework: string) => {
+  frameworkPills.forEach((pill) => {
+    const active = pill.dataset.framework === framework;
+    pill.classList.toggle('active', active);
+    pill.setAttribute('aria-selected', String(active));
+  });
+
+  frameworkSnippets.forEach((snippet) => {
+    snippet.classList.toggle('active', snippet.dataset.frameworkSnippet === framework);
+  });
 };
 
 const timestamp = () => {
@@ -194,7 +234,8 @@ const player = createPlayer('#player', {
   devtools: true
 });
 
-let devtoolsVisible = true;
+let devtoolsVisible = devtoolsToggle.checked;
+player.setDevtoolsVisible?.(devtoolsVisible);
 
 const updateStatus = () => {
   const state = player.getState();
@@ -276,7 +317,7 @@ document.getElementById('heroLoadLive')?.addEventListener('click', () => {
 
 presetSelect.addEventListener('change', () => {
   const preset = presetSelect.value;
-  const src = PRESET_MAP[preset] || DEMO_SOURCES.hls;
+  const src = preset === 'custom' ? '' : (PRESET_MAP[preset] || DEMO_SOURCES.hls);
   sourceInput.value = src;
   pushEvent('info', `preset selected • ${preset.toUpperCase()}`);
 });
@@ -302,9 +343,30 @@ vttInput.addEventListener('change', () => {
   pushEvent('info', 'thumbnail track updated');
 });
 
+tabShowcase.addEventListener('click', () => {
+  setActiveTab('showcase');
+  window.history.replaceState(null, '', '#showcase');
+});
+
+tabDocs.addEventListener('click', () => {
+  setActiveTab('docs');
+  window.history.replaceState(null, '', '#docs');
+});
+
+frameworkPills.forEach((pill) => {
+  pill.addEventListener('click', () => {
+    const framework = pill.dataset.framework || 'react';
+    setActiveFramework(framework);
+  });
+});
+
 document.addEventListener('DOMContentLoaded', () => {
   document.body.classList.add('page-ready');
   sourceInput.value = PRESET_MAP[presetSelect.value] || DEMO_SOURCES.hls;
+  setActiveTab(window.location.hash === '#docs' ? 'docs' : 'showcase');
+  setActiveFramework('react');
+  devtoolsVisible = devtoolsToggle.checked;
+  player.setDevtoolsVisible?.(devtoolsVisible);
   pulsePanel(controlCard);
   pulsePanel(statusCard);
   pulsePanel(logCard);
