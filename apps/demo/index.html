@@ -3,150 +3,759 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Flux Player Demo</title>
+  <title>Flux Player Showcase</title>
   <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+    :root {
+      --bg: #0b0f1a;
+      --bg-elevated: #141a2a;
+      --surface: rgba(18, 24, 38, 0.7);
+      --surface-strong: rgba(20, 28, 46, 0.86);
+      --text: #ecf2ff;
+      --text-dim: #9db0d6;
+      --line: rgba(172, 191, 225, 0.22);
+      --accent-a: #4aa4ff;
+      --accent-b: #7f7bff;
+      --success: #37d39a;
+      --error: #ff5a78;
+      --warning: #ffb64b;
+      --radius-lg: 18px;
+      --radius-md: 14px;
+      --shadow-lg: 0 24px 70px rgba(0, 0, 0, 0.45);
+      --shadow-sm: 0 10px 28px rgba(0, 0, 0, 0.3);
+      --ease: 240ms cubic-bezier(.2,.8,.2,1);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
     body {
-      font-family: 'Inter', sans-serif;
-      background: #111;
-      color: #eee;
       margin: 0;
-      padding: 0;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(1000px 500px at 12% -8%, rgba(74, 164, 255, 0.16), transparent),
+        radial-gradient(900px 420px at 96% 6%, rgba(127, 123, 255, 0.14), transparent),
+        linear-gradient(180deg, #0b0f1a 0%, #090d17 100%);
+      min-height: 100vh;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 550ms ease, transform 550ms ease;
     }
-    header {
-      padding: 24px;
-      text-align: center;
-      background: #000;
-      border-bottom: 1px solid #333;
+
+    body.page-ready {
+      opacity: 1;
+      transform: translateY(0);
     }
-    .container {
-      max-width: 1000px;
+
+    .shell {
+      width: min(1220px, 100% - 2.5rem);
       margin: 0 auto;
-      padding: 24px;
+      padding: 2.2rem 0 2.8rem;
+      display: grid;
+      gap: 1.2rem;
     }
-    .player-container {
-      width: 100%;
-      aspect-ratio: 16/9;
-      background: #000;
-      border-radius: 8px;
-      overflow: hidden;
-      margin-bottom: 24px;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+
+    .shell,
+    .hero,
+    .card,
+    .left-col,
+    .right-col,
+    .field,
+    .input-row,
+    .player-shell {
+      min-width: 0;
     }
-    .controls {
+
+    .hero {
+      padding: 1.15rem 1.25rem 1.25rem;
+      border-radius: var(--radius-lg);
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.02));
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      box-shadow: var(--shadow-lg);
+      backdrop-filter: blur(18px);
+      animation: panel-in 500ms var(--ease) both;
+    }
+
+    .hero-head {
       display: flex;
-      gap: 16px;
-      margin-bottom: 24px;
+      align-items: end;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 1rem;
       flex-wrap: wrap;
     }
-    button, select {
-      background: #27272a;
-      color: #fff;
-      border: 1px solid #3f3f46;
-      padding: 8px 16px;
-      border-radius: 4px;
+
+    .hero-head > div {
+      min-width: 0;
+    }
+
+    .eyebrow {
+      margin: 0;
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #7fb6ff;
+      font-weight: 700;
+    }
+
+    h1 {
+      margin: 0.3rem 0 0.45rem;
+      font-size: clamp(1.55rem, 2.4vw, 2.4rem);
+      line-height: 1.08;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--text-dim);
+      max-width: 66ch;
+      font-size: 0.95rem;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    .hero-cta {
+      display: flex;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      border: 1px solid transparent;
+      border-radius: 999px;
+      padding: 0.62rem 1rem;
+      font-weight: 700;
+      font-size: 0.82rem;
+      letter-spacing: 0.01em;
       cursor: pointer;
+      color: #eff5ff;
+      transition: transform var(--ease), box-shadow var(--ease), filter var(--ease), border-color var(--ease), background var(--ease);
+      transform: translateY(0);
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
     }
-    button:hover, select:hover {
-      background: #3f3f46;
+
+    .btn:active {
+      transform: translateY(1px) scale(0.985);
     }
-    .url-input {
-      display: flex;
-      gap: 8px;
+
+    .btn-primary {
+      background: linear-gradient(120deg, var(--accent-a), var(--accent-b));
+      box-shadow: 0 12px 26px rgba(88, 130, 255, 0.35);
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.07);
+      box-shadow: 0 16px 34px rgba(88, 130, 255, 0.43);
+      transform: translateY(-1px);
+    }
+
+    .btn-ghost {
+      background: rgba(143, 167, 219, 0.13);
+      border-color: rgba(143, 167, 219, 0.35);
+    }
+
+    .btn-ghost:hover {
+      background: rgba(143, 167, 219, 0.2);
+      transform: translateY(-1px);
+    }
+
+    .player-shell {
+      position: relative;
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: 0 26px 64px rgba(5, 8, 14, 0.55);
+      aspect-ratio: 16 / 9;
+      background: #000;
+    }
+
+    .player-shell::before {
+      content: '';
+      position: absolute;
+      inset: -1px;
+      border-radius: inherit;
+      padding: 1px;
+      pointer-events: none;
+      background: linear-gradient(135deg, rgba(89, 171, 255, 0.45), rgba(127, 123, 255, 0.25), rgba(255, 255, 255, 0.08));
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      opacity: 0.85;
+    }
+
+    .player-container {
       width: 100%;
-      margin-bottom: 16px;
+      height: 100%;
     }
-    .url-input input {
-      flex: 1;
-      padding: 8px;
-      background: #27272a;
-      color: #fff;
-      border: 1px solid #3f3f46;
-      border-radius: 4px;
+
+    .layout {
+      display: grid;
+      gap: 1rem;
+      grid-template-columns: minmax(0, 1.22fr) minmax(0, 0.78fr);
     }
-    .url-input label {
+
+    .layout > div {
+      min-width: 0;
+    }
+
+    .card {
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(172, 191, 225, 0.2);
+      background: var(--surface);
+      backdrop-filter: blur(16px);
+      box-shadow: var(--shadow-sm);
+      padding: 1rem;
+      animation: panel-in 540ms var(--ease) both;
+    }
+
+    .card h2 {
+      margin: 0 0 0.35rem;
+      font-size: 1rem;
+      letter-spacing: -0.01em;
+    }
+
+    .card p {
+      margin: 0 0 0.9rem;
+      color: var(--text-dim);
+      font-size: 0.84rem;
+    }
+
+    .control-grid {
+      display: grid;
+      gap: 0.74rem;
+    }
+
+    .field {
+      display: grid;
+      gap: 0.36rem;
+    }
+
+    .field label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: #a9bce0;
+      font-weight: 700;
+    }
+
+    .input-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 0.56rem;
+    }
+
+    input[type='text'],
+    select {
+      width: 100%;
+      min-width: 0;
+      border: 1px solid rgba(170, 190, 225, 0.3);
+      border-radius: 10px;
+      background: rgba(13, 18, 30, 0.86);
+      color: var(--text);
+      padding: 0.62rem 0.76rem;
+      font: inherit;
+      font-size: 0.84rem;
+      transition: border-color var(--ease), box-shadow var(--ease), background var(--ease);
+      appearance: none;
+    }
+
+    input[type='text']:focus,
+    select:focus {
+      outline: none;
+      border-color: rgba(100, 170, 255, 0.9);
+      box-shadow: 0 0 0 3px rgba(74, 164, 255, 0.22);
+      background: rgba(16, 22, 36, 0.95);
+    }
+
+    .toggle-row {
       display: flex;
+      justify-content: space-between;
       align-items: center;
-      font-size: 12px;
-      color: #a1a1aa;
+      border: 1px solid rgba(170, 190, 225, 0.18);
+      border-radius: 12px;
+      padding: 0.56rem 0.7rem;
+      background: rgba(17, 23, 36, 0.7);
+    }
+
+    .toggle-meta {
+      display: grid;
+      gap: 0.15rem;
+    }
+
+    .toggle-title {
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .toggle-hint {
+      color: var(--text-dim);
+      font-size: 0.73rem;
+    }
+
+    .switch {
+      position: relative;
+      width: 46px;
+      height: 26px;
+      display: inline-block;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: rgba(104, 125, 170, 0.5);
+      cursor: pointer;
+      transition: background var(--ease);
+    }
+
+    .slider::before {
+      content: '';
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      left: 3px;
+      top: 3px;
+      border-radius: 50%;
+      background: #f4f8ff;
+      transition: transform var(--ease);
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+    }
+
+    .switch input:checked + .slider {
+      background: linear-gradient(120deg, var(--accent-a), var(--accent-b));
+    }
+
+    .switch input:checked + .slider::before {
+      transform: translateX(20px);
+    }
+
+    .status-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.56rem;
+    }
+
+    .status-item {
+      border: 1px solid rgba(170, 190, 225, 0.14);
+      border-radius: 12px;
+      background: rgba(18, 24, 38, 0.76);
+      padding: 0.54rem 0.68rem;
+      display: grid;
+      gap: 0.18rem;
+    }
+
+    .status-label {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #9cb0d6;
+      font-weight: 700;
+    }
+
+    .status-value {
+      font-size: 0.84rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      width: fit-content;
+      padding: 0.2rem 0.5rem;
+      border-radius: 999px;
+      border: 1px solid rgba(170, 190, 225, 0.26);
+      background: rgba(74, 164, 255, 0.16);
+      font-size: 0.72rem;
+    }
+
+    .status-pill::before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+    }
+
+    .state-playing,
+    .state-ready {
+      color: var(--success);
+    }
+
+    .state-buffering,
+    .state-loading {
+      color: var(--warning);
+    }
+
+    .state-error {
+      color: var(--error);
+    }
+
+    .state-idle,
+    .state-paused,
+    .state-ended {
+      color: #a5b6d9;
+    }
+
+    .trace-header {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.56rem;
+      margin-bottom: 0.74rem;
+    }
+
+    .kpi {
+      border-radius: 10px;
+      border: 1px solid rgba(170, 190, 225, 0.14);
+      background: rgba(15, 21, 33, 0.84);
+      padding: 0.48rem 0.58rem;
+      display: grid;
+      gap: 0.14rem;
+    }
+
+    .kpi-label {
+      color: #92a6ce;
+      font-size: 0.68rem;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+
+    .kpi-value {
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+
+    .chart {
+      height: 130px;
+      border-radius: 12px;
+      border: 1px solid rgba(170, 190, 225, 0.16);
+      background:
+        linear-gradient(180deg, rgba(128, 132, 255, 0.12), rgba(128, 132, 255, 0)),
+        rgba(13, 19, 31, 0.85);
+      padding: 0.58rem;
+      display: grid;
+      align-items: end;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      gap: 4px;
+      overflow: hidden;
+    }
+
+    .bar {
+      border-radius: 6px 6px 2px 2px;
+      background: linear-gradient(180deg, #5ec5ff, #5361ff);
+      min-height: 4px;
+      transition: height 200ms ease;
+      opacity: 0.92;
+    }
+
+    .bar.warn {
+      background: linear-gradient(180deg, #ffd585, #ff9d4d);
+    }
+
+    .bar.err {
+      background: linear-gradient(180deg, #ff8ca4, #ff5f84);
+    }
+
+    .trace-footnote {
+      margin-top: 0.52rem;
+      color: var(--text-dim);
+      font-size: 0.73rem;
+    }
+
+    .event-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 0.42rem;
+      max-height: 330px;
+      overflow: auto;
+      padding-right: 4px;
+    }
+
+    .event-item {
+      border: 1px solid rgba(170, 190, 225, 0.16);
+      border-radius: 10px;
+      background: rgba(14, 20, 31, 0.82);
+      padding: 0.5rem 0.62rem;
+      display: grid;
+      gap: 0.2rem;
+      transition: border-color var(--ease), transform var(--ease), background var(--ease);
+      transform-origin: left center;
+    }
+
+    .event-item:hover {
+      transform: translateX(2px);
+      border-color: rgba(108, 176, 255, 0.45);
+      background: rgba(16, 23, 36, 0.9);
+    }
+
+    .event-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.5rem;
+      align-items: baseline;
+    }
+
+    .event-tag {
+      font-size: 0.66rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      border-radius: 999px;
+      width: fit-content;
+      padding: 0.14rem 0.42rem;
+      border: 1px solid currentColor;
+      color: #9cb7e8;
+    }
+
+    .event-item.info .event-tag {
+      color: #85c8ff;
+    }
+
+    .event-item.warn .event-tag {
+      color: #ffbf5f;
+    }
+
+    .event-item.error .event-tag {
+      color: #ff7f9c;
+    }
+
+    .event-time {
+      color: #8ca4cf;
+      font-size: 0.7rem;
       white-space: nowrap;
     }
-    .badge {
-      display: inline-block;
-      font-size: 10px;
-      font-weight: 700;
-      padding: 2px 6px;
-      border-radius: 3px;
-      background: #3b82f6;
-      color: #fff;
-      margin-left: 6px;
-      vertical-align: middle;
+
+    .event-message {
+      font-size: 0.8rem;
+      line-height: 1.35;
+      color: #dbe7ff;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
-    .badge.off {
-      background: #52525b;
+
+    .json-dump {
+      margin-top: 0.82rem;
+      border-radius: 10px;
+      background: rgba(13, 19, 30, 0.84);
+      border: 1px solid rgba(170, 190, 225, 0.16);
+      font-size: 0.7rem;
+      line-height: 1.45;
+      max-height: 180px;
+      overflow: auto;
+      padding: 0.56rem;
+      color: #9fb3dd;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
-    .panels {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 24px;
+
+    .panel-pulse {
+      animation: pulse 280ms ease;
     }
-    .panel {
-      background: #18181b;
-      padding: 16px;
-      border-radius: 8px;
-      border: 1px solid #27272a;
-      max-height: 400px;
-      overflow-y: auto;
+
+    @keyframes pulse {
+      0% { transform: scale(1); }
+      40% { transform: scale(1.008); }
+      100% { transform: scale(1); }
     }
-    pre {
-      font-size: 12px;
-      color: #a1a1aa;
+
+    @keyframes panel-in {
+      from {
+        opacity: 0;
+        transform: translateY(7px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @media (max-width: 1024px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+      .trace-header {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 680px) {
+      .shell {
+        width: min(1220px, 100% - 1.1rem);
+        padding-top: 1.1rem;
+      }
+      .hero {
+        padding: 0.85rem;
+      }
+      .hero-cta {
+        width: 100%;
+      }
+      .hero-cta .btn {
+        flex: 1;
+        text-align: center;
+      }
+      .trace-header,
+      .status-grid {
+        grid-template-columns: 1fr;
+      }
+      .input-row {
+        grid-template-columns: 1fr;
+      }
     }
   </style>
 </head>
 <body>
-  <header>
-    <h1>Flux Video Player</h1>
-  </header>
-  <div class="container">
-    <div class="url-input">
-      <label>Source</label>
-      <input type="text" id="sourceUrl" value="" placeholder="Video URL" />
-      <button id="loadBtn">Load</button>
-    </div>
-    <div class="url-input">
-      <label>Thumbnail VTT <span class="badge" id="vttBadge">ON</span></label>
-      <input type="text" id="vttUrl" value="" placeholder="Thumbnail VTT URL (optional)" />
-      <button id="toggleVtt">Disable</button>
-    </div>
-
-    <div class="controls">
-      <button id="loadHls">Art of Motion — HLS</button>
-      <button id="loadDash">Art of Motion — DASH</button>
-      <button id="loadMp4">Art of Motion — MP4</button>
-      <button id="loadSintelHls">Sintel — HLS (multi-audio &amp; subs)</button>
-      <button id="loadSintelDash">Sintel — DASH (multi-audio &amp; subs)</button>
-      <button id="loadLiveDash">CMAF Live — DASH</button>
-      <select id="themeSelect">
-        <option value="dark">Dark Theme</option>
-        <option value="light">Light Theme</option>
-        <option value="custom">Brand Red Theme</option>
-      </select>
-      <button id="toggleDevtools">Toggle DevTools</button>
-    </div>
-
-    <div id="player" class="player-container"></div>
-    
-    <div class="panels">
-      <div class="panel">
-        <h3 style="margin-top:0">QoE</h3>
-        <pre id="qoePanel"></pre>
+  <main class="shell">
+    <section class="hero">
+      <div class="hero-head">
+        <div>
+          <p class="eyebrow">Premium Streaming Showcase</p>
+          <h1>Flux Player</h1>
+          <p class="subtitle">A next-gen web video player with built-in QoE, adaptive streaming, and modern UI.</p>
+        </div>
+        <div class="hero-cta">
+          <button class="btn btn-primary" id="heroLoadHls">Load HLS</button>
+          <button class="btn btn-primary" id="heroLoadDash">Load DASH</button>
+          <button class="btn btn-ghost" id="heroLoadLive">Load Live</button>
+        </div>
       </div>
-      <div class="panel">
-        <h3 style="margin-top:0">State JSON</h3>
-        <pre id="stateDump"></pre>
+      <div class="player-shell">
+        <div id="player" class="player-container"></div>
       </div>
-    </div>
-  </div>
+    </section>
+
+    <section class="layout">
+      <div class="left-col" style="display:grid; gap:1rem;">
+        <article class="card" id="controlCard">
+          <h2>Control Panel</h2>
+          <p>Load sources, tune runtime behavior, and adjust experience controls.</p>
+          <div class="control-grid">
+            <div class="field">
+              <label for="presetSelect">Source Preset</label>
+              <select id="presetSelect">
+                <option value="hls">HLS</option>
+                <option value="dash">DASH</option>
+                <option value="mp4">MP4</option>
+                <option value="live">Live</option>
+                <option value="sintel-hls">Sintel HLS (multi-audio + subtitles)</option>
+                <option value="sintel-dash">Sintel DASH (multi-audio + subtitles)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sourceUrl">Source Loader</label>
+              <div class="input-row">
+                <input type="text" id="sourceUrl" placeholder="Paste stream URL" />
+                <button class="btn btn-ghost" id="loadBtn">Load Source</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="vttUrl">Thumbnail Track (VTT)</label>
+              <input type="text" id="vttUrl" placeholder="Optional VTT URL" />
+            </div>
+            <div class="field">
+              <label for="speedSelect">Playback Speed</label>
+              <select id="speedSelect">
+                <option value="0.5">0.5x</option>
+                <option value="0.75">0.75x</option>
+                <option value="1" selected>1x</option>
+                <option value="1.25">1.25x</option>
+                <option value="1.5">1.5x</option>
+                <option value="2">2x</option>
+              </select>
+            </div>
+            <div class="toggle-row">
+              <div class="toggle-meta">
+                <span class="toggle-title">Light Theme</span>
+                <span class="toggle-hint">Switch dark / light skin instantly</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="themeToggle" />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="toggle-row">
+              <div class="toggle-meta">
+                <span class="toggle-title">DevTools Overlay</span>
+                <span class="toggle-hint">Toggle internal diagnostics UI</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="devtoolsToggle" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+        </article>
+
+        <article class="card" id="traceCard">
+          <h2>Session Trace</h2>
+          <p>QoE timeline and runtime health snapshot for this playback session.</p>
+          <div class="trace-header">
+            <div class="kpi"><span class="kpi-label">Startup</span><span class="kpi-value" id="kpiStartup">n/a</span></div>
+            <div class="kpi"><span class="kpi-label">Rebuffers</span><span class="kpi-value" id="kpiRebuffers">0</span></div>
+            <div class="kpi"><span class="kpi-label">Bitrate</span><span class="kpi-value" id="kpiBitrate">n/a</span></div>
+            <div class="kpi"><span class="kpi-label">Dropped Frames</span><span class="kpi-value" id="kpiDropped">n/a</span></div>
+          </div>
+          <div id="traceChart" class="chart" aria-label="QoE timeline chart"></div>
+          <div class="trace-footnote" id="traceFootnote">Observing startup, rebuffering and bitrate transitions in real time.</div>
+        </article>
+      </div>
+
+      <div class="right-col" style="display:grid; gap:1rem;">
+        <article class="card" id="statusCard">
+          <h2>Live Player Status</h2>
+          <p>Current playback and stream metadata exposed by player state.</p>
+          <div class="status-grid">
+            <div class="status-item">
+              <span class="status-label">Playback State</span>
+              <span id="statusPlayback" class="status-pill state-idle">idle</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Time</span>
+              <span id="statusTime" class="status-value">0:00 / 0:00</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Quality</span>
+              <span id="statusQuality" class="status-value">auto</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Audio Track</span>
+              <span id="statusAudio" class="status-value">n/a</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Subtitle</span>
+              <span id="statusSubtitle" class="status-value">off</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Live / DVR</span>
+              <span id="statusLive" class="status-value">VOD</span>
+            </div>
+          </div>
+          <pre id="stateDump" class="json-dump"></pre>
+        </article>
+
+        <article class="card" id="logCard">
+          <h2>Event Log</h2>
+          <p>Timestamped runtime events with severity-aware coloring.</p>
+          <ul id="eventLog" class="event-list"></ul>
+        </article>
+      </div>
+    </section>
+  </main>
 
   <script type="module" src="/main.ts"></script>
 </body>

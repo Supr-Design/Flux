@@ -59,6 +59,37 @@ export class DefaultUI {
   private thumbnailFetchAbort: AbortController | null = null;
   private subtitleDisplay!: HTMLElement;
   private subtitleTrackListeners = new Map<TextTrack, EventListener>();
+  private activeSourceToken: string | null = null;
+
+  private resetUiForSourceChange(state: PlayerStateSnapshot): void {
+    const nextSourceToken = `${state.source?.src || ''}|${this.resolveThumbnailVttUrl(state) || ''}`;
+    if (nextSourceToken === this.activeSourceToken) {
+      return;
+    }
+    this.activeSourceToken = nextSourceToken;
+
+    // Cancel stale thumbnail fetch and clear old thumbnail artifacts.
+    this.thumbnailFetchAbort?.abort();
+    this.thumbnailFetchAbort = null;
+    this.thumbnailVttUrl = null;
+    this.thumbnailCues = [];
+    this.hideTimelineThumbnail();
+    this.timelineThumbnailImage.removeAttribute('src');
+
+    // Clear subtitle overlay immediately to avoid stale text between sources.
+    this.subtitleDisplay.innerHTML = '';
+
+    // Remove old cue listeners and disable old tracks before rebinding.
+    for (const [track, handler] of this.subtitleTrackListeners.entries()) {
+      track.removeEventListener('cuechange', handler);
+    }
+    this.subtitleTrackListeners.clear();
+
+    for (let i = 0; i < this.videoEl.textTracks.length; i++) {
+      this.videoEl.textTracks[i].mode = 'disabled';
+      this.bindSubtitleTrack(this.videoEl.textTracks[i]);
+    }
+  }
 
   constructor(player: PlayerPublicCore, target: HTMLElement | string, uiConfig: any = {}) {
     this.player = player;
@@ -946,6 +977,7 @@ export class DefaultUI {
   }
 
   private updateState(state: PlayerStateSnapshot) {
+    this.resetUiForSourceChange(state);
     this.syncThumbnailTrack(state).catch((error) => {
       console.warn('[DefaultUI] Thumbnail sync failed', error);
     });

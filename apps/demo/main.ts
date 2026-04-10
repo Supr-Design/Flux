@@ -9,7 +9,6 @@ const DEMO_SOURCES = {
   thumbnailVtt: 'https://cdn.bitmovin.com/content/assets/art-of-motion-dash-hls-progressive/thumbnails/f08e80da-bf1d-4e3d-8899-f0f6155f6efa.vtt',
 };
 
-// Sintel — multiple audio tracks & subtitles
 const SINTEL_SOURCES = {
   hls: 'https://cdn.bitmovin.com/content/assets/sintel/hls/playlist.m3u8',
   dash: 'https://cdn.bitmovin.com/content/assets/sintel/sintel.mpd',
@@ -21,22 +20,51 @@ const LIVE_SOURCES = {
 };
 
 const sourceInput = document.getElementById('sourceUrl') as HTMLInputElement;
+const presetSelect = document.getElementById('presetSelect') as HTMLSelectElement;
 const vttInput = document.getElementById('vttUrl') as HTMLInputElement;
-const vttBadge = document.getElementById('vttBadge')!;
-const toggleVttBtn = document.getElementById('toggleVtt') as HTMLButtonElement;
-const qoePanel = document.getElementById('qoePanel')!;
-const stateDump = document.getElementById('stateDump')!;
+const speedSelect = document.getElementById('speedSelect') as HTMLSelectElement;
+const themeToggle = document.getElementById('themeToggle') as HTMLInputElement;
+const devtoolsToggle = document.getElementById('devtoolsToggle') as HTMLInputElement;
+const stateDump = document.getElementById('stateDump') as HTMLElement;
+const eventLog = document.getElementById('eventLog') as HTMLElement;
+
+const statusPlayback = document.getElementById('statusPlayback') as HTMLElement;
+const statusTime = document.getElementById('statusTime') as HTMLElement;
+const statusQuality = document.getElementById('statusQuality') as HTMLElement;
+const statusAudio = document.getElementById('statusAudio') as HTMLElement;
+const statusSubtitle = document.getElementById('statusSubtitle') as HTMLElement;
+const statusLive = document.getElementById('statusLive') as HTMLElement;
+
+const kpiStartup = document.getElementById('kpiStartup') as HTMLElement;
+const kpiRebuffers = document.getElementById('kpiRebuffers') as HTMLElement;
+const kpiBitrate = document.getElementById('kpiBitrate') as HTMLElement;
+const kpiDropped = document.getElementById('kpiDropped') as HTMLElement;
+const traceChart = document.getElementById('traceChart') as HTMLElement;
+const traceFootnote = document.getElementById('traceFootnote') as HTMLElement;
+
+const controlCard = document.getElementById('controlCard') as HTMLElement;
+const statusCard = document.getElementById('statusCard') as HTMLElement;
+const logCard = document.getElementById('logCard') as HTMLElement;
+const traceCard = document.getElementById('traceCard') as HTMLElement;
 
 // Pre-fill inputs with default assets
 sourceInput.value = DEMO_SOURCES.hls;
 vttInput.value = DEMO_SOURCES.thumbnailVtt;
-
-let vttEnabled = true;
+presetSelect.value = 'hls';
+speedSelect.value = '1';
 
 const getVttUrl = (): string | undefined => {
-  if (!vttEnabled) return undefined;
   const val = vttInput.value.trim();
   return val.length > 0 ? val : undefined;
+};
+
+const PRESET_MAP: Record<string, string> = {
+  hls: DEMO_SOURCES.hls,
+  dash: DEMO_SOURCES.dash,
+  mp4: DEMO_SOURCES.mp4,
+  live: LIVE_SOURCES.cmafDash,
+  'sintel-hls': SINTEL_SOURCES.hls,
+  'sintel-dash': SINTEL_SOURCES.dash,
 };
 
 const qoeState = {
@@ -47,9 +75,10 @@ const qoeState = {
   totalRebufferMs: 0,
   bitrate: null as number | null,
   droppedFrames: null as number | null,
-  lastError: null as string | null,
-  recentEvents: [] as string[]
+  lastError: null as string | null
 };
+
+const bitrateHistory: number[] = [];
 
 const formatMetric = (value: number | null, suffix = 'ms') => {
   if (value === null || Number.isNaN(value)) {
@@ -65,29 +94,63 @@ const formatBitrate = (bitrate: number | null) => {
   return `${Math.round(bitrate / 1000)} kbps`;
 };
 
-const renderQoe = () => {
-  qoePanel.innerText = [
-    `Startup: ${formatMetric(qoeState.startupTimeMs)}`,
-    `Manifest Load: ${formatMetric(qoeState.manifestLoadMs)}`,
-    `First Frame: ${formatMetric(qoeState.firstFrameMs)}`,
-    `Rebuffers: ${qoeState.rebufferCount}`,
-    `Total Rebuffer: ${formatMetric(qoeState.totalRebufferMs)}`,
-    `Bitrate: ${formatBitrate(qoeState.bitrate)}`,
-    `Dropped Frames: ${qoeState.droppedFrames ?? 'n/a'}`,
-    `Last Error: ${qoeState.lastError ?? 'none'}`,
-    '',
-    'Recent QoE Events:',
-    ...(qoeState.recentEvents.length > 0 ? qoeState.recentEvents : ['none'])
-  ].join('\n');
+const formatTime = (secs: number) => {
+  if (!Number.isFinite(secs) || secs < 0) return '0:00';
+  const m = Math.floor(secs / 60);
+  const s = Math.floor(secs % 60);
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
 };
 
-// Custom Theme Override
-const redTheme = {
-  colors: {
-    brandPrimary: '#ef4444',
-    background: '#1a0000',
-    surface: 'rgba(50, 0, 0, 0.7)',
+const pulsePanel = (el: HTMLElement) => {
+  el.classList.remove('panel-pulse');
+  window.requestAnimationFrame(() => el.classList.add('panel-pulse'));
+};
+
+const timestamp = () => {
+  const now = new Date();
+  return now.toLocaleTimeString([], { hour12: false, minute: '2-digit', second: '2-digit' });
+};
+
+const pushEvent = (type: 'info' | 'warn' | 'error', message: string) => {
+  const item = document.createElement('li');
+  item.className = `event-item ${type}`;
+  item.innerHTML = `
+    <div class="event-top">
+      <span class="event-tag">${type}</span>
+      <span class="event-time">${timestamp()}</span>
+    </div>
+    <div class="event-message">${message}</div>
+  `;
+  eventLog.prepend(item);
+  while (eventLog.childElementCount > 40) {
+    eventLog.removeChild(eventLog.lastElementChild as ChildNode);
   }
+};
+
+const renderTraceChart = () => {
+  traceChart.innerHTML = '';
+  const max = Math.max(...bitrateHistory, 1);
+  bitrateHistory.forEach((value) => {
+    const bar = document.createElement('div');
+    const ratio = value / max;
+    bar.className = 'bar';
+    if (qoeState.lastError) bar.classList.add('err');
+    else if (qoeState.rebufferCount > 0) bar.classList.add('warn');
+    bar.style.height = `${Math.max(6, Math.round(ratio * 100))}%`;
+    traceChart.appendChild(bar);
+  });
+};
+
+const renderQoe = () => {
+  kpiStartup.innerText = formatMetric(qoeState.startupTimeMs);
+  kpiRebuffers.innerText = String(qoeState.rebufferCount);
+  kpiBitrate.innerText = formatBitrate(qoeState.bitrate);
+  kpiDropped.innerText = String(qoeState.droppedFrames ?? 'n/a');
+  traceFootnote.innerText = qoeState.lastError
+    ? `Last error: ${qoeState.lastError}`
+    : `Manifest ${formatMetric(qoeState.manifestLoadMs)} • First frame ${formatMetric(qoeState.firstFrameMs)} • Rebuffer ${formatMetric(qoeState.totalRebufferMs)}`;
+  pulsePanel(traceCard);
+  renderTraceChart();
 };
 
 const analyticsAdapter = (event: string, payload: any) => {
@@ -100,15 +163,19 @@ const analyticsAdapter = (event: string, payload: any) => {
     qoeState.totalRebufferMs = qoe.totalRebufferMs ?? qoeState.totalRebufferMs;
     qoeState.bitrate = qoe.bitrate ?? qoeState.bitrate;
     qoeState.droppedFrames = qoe.droppedFrames ?? qoeState.droppedFrames;
+    if (typeof qoe.bitrate === 'number' && Number.isFinite(qoe.bitrate)) {
+      bitrateHistory.push(qoe.bitrate / 1000);
+      if (bitrateHistory.length > 28) bitrateHistory.shift();
+    }
   }
 
   if (event.startsWith('error')) {
     qoeState.lastError = payload?.message || payload?.code || 'unknown';
-  }
-
-  qoeState.recentEvents.unshift(`${event} ${JSON.stringify(payload)}`);
-  if (qoeState.recentEvents.length > 8) {
-    qoeState.recentEvents.length = 8;
+    pushEvent('error', `${event} • ${qoeState.lastError}`);
+  } else if (event.includes('rebuffer') || event.includes('waiting')) {
+    pushEvent('warn', `${event} • playback buffering`);
+  } else {
+    pushEvent('info', event);
   }
 
   renderQoe();
@@ -127,73 +194,119 @@ const player = createPlayer('#player', {
   devtools: true
 });
 
-const loadSource = (src: string) => {
-  sourceInput.value = src;
-  player.load({ src, thumbnailVtt: getVttUrl() }).catch(console.error);
-};
-
 let devtoolsVisible = true;
 
-// Update state dump
-// Usually we wouldn't poll, we can listen to events
+const updateStatus = () => {
+  const state = player.getState();
+  stateDump.innerText = JSON.stringify(state, null, 2);
+
+  statusPlayback.className = `status-pill state-${state.status}`;
+  statusPlayback.innerText = state.status;
+
+  const durationText = state.isLive || !Number.isFinite(state.duration)
+    ? 'live'
+    : formatTime(state.duration);
+  statusTime.innerText = `${formatTime(state.currentTime)} / ${durationText}`;
+  statusQuality.innerText = String(state.selectedQuality ?? 'auto');
+
+  const selectedAudio = state.availableAudioTracks.find(t => t.id === state.selectedAudioTrack);
+  statusAudio.innerText = selectedAudio?.label || state.selectedAudioTrack || 'n/a';
+
+  const selectedSubtitle = state.availableSubtitles.find(t => t.id === state.selectedSubtitle);
+  statusSubtitle.innerText = selectedSubtitle?.label || (state.selectedSubtitle ?? 'off');
+
+  statusLive.innerText = state.isLive ? (state.isDvr ? 'LIVE + DVR' : 'LIVE') : 'VOD';
+  pulsePanel(statusCard);
+};
+
+const loadSource = (src: string, preset: string | null = null) => {
+  sourceInput.value = src;
+  if (preset) presetSelect.value = preset;
+  const sourcePayload: { src: string; poster?: string; thumbnailVtt?: string } = { src, thumbnailVtt: getVttUrl() };
+  if (src === DEMO_SOURCES.hls || src === DEMO_SOURCES.dash || src === DEMO_SOURCES.mp4) {
+    sourcePayload.poster = DEMO_SOURCES.poster;
+  } else if (src === SINTEL_SOURCES.hls || src === SINTEL_SOURCES.dash) {
+    sourcePayload.poster = SINTEL_SOURCES.poster;
+  }
+  player.load(sourcePayload).then(() => {
+    pushEvent('info', `source loaded • ${src}`);
+  }).catch((err) => {
+    pushEvent('error', `load failed • ${String(err?.message || err)}`);
+    console.error(err);
+  });
+};
+
+const applyPreset = (preset: string) => {
+  const src = PRESET_MAP[preset] || DEMO_SOURCES.hls;
+  loadSource(src, preset);
+  pulsePanel(controlCard);
+};
+
 player.on('state:change', () => {
-  stateDump.innerText = JSON.stringify(player.getState(), null, 2);
+  updateStatus();
 });
 
-stateDump.innerText = JSON.stringify(player.getState(), null, 2);
+player.on('error', (error) => {
+  pushEvent('error', `${error.code} • ${error.message}`);
+});
+
+player.on('source_loading', () => pushEvent('info', 'source loading...'));
+player.on('source_loaded', () => pushEvent('info', 'source loaded and ready'));
+
+updateStatus();
 renderQoe();
+pushEvent('info', 'demo initialized');
 
 // Controls
 document.getElementById('loadBtn')?.addEventListener('click', () => {
   loadSource(sourceInput.value);
 });
 
-document.getElementById('loadHls')?.addEventListener('click', () => {
-  loadSource(DEMO_SOURCES.hls);
+document.getElementById('heroLoadHls')?.addEventListener('click', () => {
+  applyPreset('hls');
 });
 
-document.getElementById('loadDash')?.addEventListener('click', () => {
-  loadSource(DEMO_SOURCES.dash);
+document.getElementById('heroLoadDash')?.addEventListener('click', () => {
+  applyPreset('dash');
 });
 
-document.getElementById('loadMp4')?.addEventListener('click', () => {
-  loadSource(DEMO_SOURCES.mp4);
+document.getElementById('heroLoadLive')?.addEventListener('click', () => {
+  applyPreset('live');
 });
 
-document.getElementById('loadSintelHls')?.addEventListener('click', () => {
-  player.load({ src: SINTEL_SOURCES.hls, poster: SINTEL_SOURCES.poster, thumbnailVtt: getVttUrl() }).catch(console.error);
-  sourceInput.value = SINTEL_SOURCES.hls;
+presetSelect.addEventListener('change', () => {
+  const preset = presetSelect.value;
+  const src = PRESET_MAP[preset] || DEMO_SOURCES.hls;
+  sourceInput.value = src;
+  pushEvent('info', `preset selected • ${preset.toUpperCase()}`);
 });
 
-document.getElementById('loadSintelDash')?.addEventListener('click', () => {
-  player.load({ src: SINTEL_SOURCES.dash, poster: SINTEL_SOURCES.poster, thumbnailVtt: getVttUrl() }).catch(console.error);
-  sourceInput.value = SINTEL_SOURCES.dash;
+themeToggle.addEventListener('change', () => {
+  player.setTheme(themeToggle.checked ? 'light' : 'dark');
+  pushEvent('info', `theme • ${themeToggle.checked ? 'light' : 'dark'}`);
 });
 
-document.getElementById('loadLiveDash')?.addEventListener('click', () => {
-  player.load({ src: LIVE_SOURCES.cmafDash, thumbnailVtt: getVttUrl() }).catch(console.error);
-  sourceInput.value = LIVE_SOURCES.cmafDash;
-});
-
-document.getElementById('themeSelect')?.addEventListener('change', (e) => {
-  const val = (e.target as HTMLSelectElement).value;
-  if (val === 'custom') {
-    player.setTheme(redTheme);
-  } else {
-    player.setTheme(val);
-  }
-});
-
-document.getElementById('toggleDevtools')?.addEventListener('click', () => {
-  devtoolsVisible = !devtoolsVisible;
+devtoolsToggle.addEventListener('change', () => {
+  devtoolsVisible = devtoolsToggle.checked;
   player.setDevtoolsVisible?.(devtoolsVisible);
+  pushEvent('info', `devtools ${devtoolsVisible ? 'enabled' : 'disabled'}`);
 });
 
-toggleVttBtn.addEventListener('click', () => {
-  vttEnabled = !vttEnabled;
-  vttBadge.textContent = vttEnabled ? 'ON' : 'OFF';
-  vttBadge.className = vttEnabled ? 'badge' : 'badge off';
-  toggleVttBtn.textContent = vttEnabled ? 'Disable' : 'Enable';
-  // Reload current source with updated VTT setting
-  player.load({ src: sourceInput.value, thumbnailVtt: getVttUrl() }).catch(console.error);
+speedSelect.addEventListener('change', () => {
+  const speed = Number(speedSelect.value || '1');
+  player.setPlaybackRate(speed);
+  pushEvent('info', `playback speed • ${speed}x`);
+});
+
+vttInput.addEventListener('change', () => {
+  pushEvent('info', 'thumbnail track updated');
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.body.classList.add('page-ready');
+  sourceInput.value = PRESET_MAP[presetSelect.value] || DEMO_SOURCES.hls;
+  pulsePanel(controlCard);
+  pulsePanel(statusCard);
+  pulsePanel(logCard);
+  pulsePanel(traceCard);
 });

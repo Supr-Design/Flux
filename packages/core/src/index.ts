@@ -68,11 +68,21 @@ export class CorePlayerController implements PlayerPublicCore {
     const detectedType = detectSourceType(source.src, source.mimeType);
     const requestedType = source.type && source.type !== 'auto' ? source.type : detectedType;
     this.state.update({
+      currentTime: 0,
+      duration: NaN,
       readyState: 0,
       error: null,
       paused: true,
       ended: false,
       buffering: false,
+      selectedQuality: 'auto',
+      availableQualities: [],
+      selectedSubtitle: null,
+      availableSubtitles: [],
+      selectedAudioTrack: 'default',
+      availableAudioTracks: [],
+      isLive: false,
+      isDvr: false,
       status: 'loading',
       source: {
         src: source.src,
