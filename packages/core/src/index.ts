@@ -80,7 +80,8 @@ export class CorePlayerController implements PlayerPublicCore {
         detectedType,
         mimeType: source.mimeType || null,
         title: source.title || null,
-        poster: source.poster || null
+        poster: source.poster || null,
+        thumbnailVtt: source.thumbnailVtt || null
       }
     });
     this.bus.emit('source_loading', source);

@@ -5,6 +5,7 @@ export interface PlayerSource {
   type?: SourceType;
   mimeType?: string;
   poster?: string;
+  thumbnailVtt?: string;
   autoplay?: boolean;
   muted?: boolean;
   loop?: boolean;
@@ -18,6 +19,7 @@ export interface SourceMetadata {
   mimeType: string | null;
   title: string | null;
   poster: string | null;
+  thumbnailVtt: string | null;
 }
 
 export interface ThemeOverrideConfig {

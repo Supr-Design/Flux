@@ -63,6 +63,27 @@
       border: 1px solid #3f3f46;
       border-radius: 4px;
     }
+    .url-input label {
+      display: flex;
+      align-items: center;
+      font-size: 12px;
+      color: #a1a1aa;
+      white-space: nowrap;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 3px;
+      background: #3b82f6;
+      color: #fff;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+    .badge.off {
+      background: #52525b;
+    }
     .panels {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -88,14 +109,22 @@
   </header>
   <div class="container">
     <div class="url-input">
-      <input type="text" id="sourceUrl" value="https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8" placeholder="Enter video URL" />
+      <label>Source</label>
+      <input type="text" id="sourceUrl" value="" placeholder="Video URL" />
       <button id="loadBtn">Load</button>
+    </div>
+    <div class="url-input">
+      <label>Thumbnail VTT <span class="badge" id="vttBadge">ON</span></label>
+      <input type="text" id="vttUrl" value="" placeholder="Thumbnail VTT URL (optional)" />
+      <button id="toggleVtt">Disable</button>
     </div>
 
     <div class="controls">
-      <button id="loadHls">Load Sample HLS</button>
-      <button id="loadDash">Load Sample DASH</button>
-      <button id="loadMp4">Load Sample MP4</button>
+      <button id="loadHls">Art of Motion — HLS</button>
+      <button id="loadDash">Art of Motion — DASH</button>
+      <button id="loadMp4">Art of Motion — MP4</button>
+      <button id="loadSintelHls">Sintel — HLS (multi-audio &amp; subs)</button>
+      <button id="loadSintelDash">Sintel — DASH (multi-audio &amp; subs)</button>
       <select id="themeSelect">
         <option value="dark">Dark Theme</option>
         <option value="light">Light Theme</option>

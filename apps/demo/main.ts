@@ -1,11 +1,39 @@
 import { createPlayer } from '@flux/player';
-// We also import the UI default styles or just let bundler discover if needed.
-// Vite will statically analyze imports, so we need to inject CSS
 import '@flux/ui-default/styles/player.css';
 
+const DEMO_SOURCES = {
+  hls: 'https://cdn.bitmovin.com/content/assets/art-of-motion-dash-hls-progressive/m3u8s/f08e80da-bf1d-4e3d-8899-f0f6155f6efa.m3u8',
+  dash: 'https://cdn.bitmovin.com/content/assets/art-of-motion-dash-hls-progressive/mpds/f08e80da-bf1d-4e3d-8899-f0f6155f6efa.mpd',
+  mp4: 'https://cdn.bitmovin.com/content/assets/art-of-motion-dash-hls-progressive/MI201109210084_mpeg-4_hd_high_1080p25_10mbits.mp4',
+  poster: 'https://cdn.bitmovin.com/content/assets/art-of-motion-dash-hls-progressive/poster.jpg',
+  thumbnailVtt: 'https://cdn.bitmovin.com/content/assets/art-of-motion-dash-hls-progressive/thumbnails/f08e80da-bf1d-4e3d-8899-f0f6155f6efa.vtt',
+};
+
+// Sintel — multiple audio tracks & subtitles
+const SINTEL_SOURCES = {
+  hls: 'https://cdn.bitmovin.com/content/assets/sintel/hls/playlist.m3u8',
+  dash: 'https://cdn.bitmovin.com/content/assets/sintel/sintel.mpd',
+  poster: 'https://cdn.bitmovin.com/content/assets/sintel/poster.png',
+};
+
 const sourceInput = document.getElementById('sourceUrl') as HTMLInputElement;
+const vttInput = document.getElementById('vttUrl') as HTMLInputElement;
+const vttBadge = document.getElementById('vttBadge')!;
+const toggleVttBtn = document.getElementById('toggleVtt') as HTMLButtonElement;
 const qoePanel = document.getElementById('qoePanel')!;
 const stateDump = document.getElementById('stateDump')!;
+
+// Pre-fill inputs with default assets
+sourceInput.value = DEMO_SOURCES.hls;
+vttInput.value = DEMO_SOURCES.thumbnailVtt;
+
+let vttEnabled = true;
+
+const getVttUrl = (): string | undefined => {
+  if (!vttEnabled) return undefined;
+  const val = vttInput.value.trim();
+  return val.length > 0 ? val : undefined;
+};
 
 const qoeState = {
   startupTimeMs: null as number | null,
@@ -84,7 +112,9 @@ const analyticsAdapter = (event: string, payload: any) => {
 
 const player = createPlayer('#player', {
   source: {
-    src: sourceInput.value
+    src: DEMO_SOURCES.hls,
+    poster: DEMO_SOURCES.poster,
+    thumbnailVtt: getVttUrl()
   },
   theme: 'dark',
   analytics: {
@@ -92,6 +122,11 @@ const player = createPlayer('#player', {
   },
   devtools: true
 });
+
+const loadSource = (src: string) => {
+  sourceInput.value = src;
+  player.load({ src, thumbnailVtt: getVttUrl() }).catch(console.error);
+};
 
 let devtoolsVisible = true;
 
@@ -106,23 +141,29 @@ renderQoe();
 
 // Controls
 document.getElementById('loadBtn')?.addEventListener('click', () => {
-  player.load({ src: sourceInput.value }).catch(console.error);
+  loadSource(sourceInput.value);
 });
 
 document.getElementById('loadHls')?.addEventListener('click', () => {
-  // This stream has multiple audio tracks and subtitles
-  sourceInput.value = 'https://bitdash-a.akamaihd.net/content/sintel/hls/playlist.m3u8';
-  player.load({ src: sourceInput.value }).catch(console.error);
+  loadSource(DEMO_SOURCES.hls);
 });
 
 document.getElementById('loadDash')?.addEventListener('click', () => {
-  sourceInput.value = 'https://bitdash-a.akamaihd.net/content/sintel/sintel.mpd';
-  player.load({ src: sourceInput.value }).catch(console.error);
+  loadSource(DEMO_SOURCES.dash);
 });
 
 document.getElementById('loadMp4')?.addEventListener('click', () => {
-  sourceInput.value = 'http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4';
-  player.load({ src: sourceInput.value }).catch(console.error);
+  loadSource(DEMO_SOURCES.mp4);
+});
+
+document.getElementById('loadSintelHls')?.addEventListener('click', () => {
+  player.load({ src: SINTEL_SOURCES.hls, poster: SINTEL_SOURCES.poster, thumbnailVtt: getVttUrl() }).catch(console.error);
+  sourceInput.value = SINTEL_SOURCES.hls;
+});
+
+document.getElementById('loadSintelDash')?.addEventListener('click', () => {
+  player.load({ src: SINTEL_SOURCES.dash, poster: SINTEL_SOURCES.poster, thumbnailVtt: getVttUrl() }).catch(console.error);
+  sourceInput.value = SINTEL_SOURCES.dash;
 });
 
 document.getElementById('themeSelect')?.addEventListener('change', (e) => {
@@ -137,4 +178,13 @@ document.getElementById('themeSelect')?.addEventListener('change', (e) => {
 document.getElementById('toggleDevtools')?.addEventListener('click', () => {
   devtoolsVisible = !devtoolsVisible;
   player.setDevtoolsVisible?.(devtoolsVisible);
+});
+
+toggleVttBtn.addEventListener('click', () => {
+  vttEnabled = !vttEnabled;
+  vttBadge.textContent = vttEnabled ? 'ON' : 'OFF';
+  vttBadge.className = vttEnabled ? 'badge' : 'badge off';
+  toggleVttBtn.textContent = vttEnabled ? 'Disable' : 'Enable';
+  // Reload current source with updated VTT setting
+  player.load({ src: sourceInput.value, thumbnailVtt: getVttUrl() }).catch(console.error);
 });
