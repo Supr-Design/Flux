@@ -476,8 +476,8 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background-color: var(--flux-player-colors-brandPrimary, #ff3b3b);
-  box-shadow: 0 0 6px var(--flux-player-colors-brandPrimary, #ff3b3b);
+  background-color: #ff3b3b;
+  box-shadow: 0 0 6px #ff3b3b;
   animation: flux-live-pulse 2s infinite ease-in-out;
 }
 

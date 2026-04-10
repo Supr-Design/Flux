@@ -16,6 +16,10 @@ const SINTEL_SOURCES = {
   poster: 'https://cdn.bitmovin.com/content/assets/sintel/poster.png',
 };
 
+const LIVE_SOURCES = {
+  cmafDash: 'https://cmafref.akamaized.net/cmaf/live-ull/2006350/akambr/out.mpd'
+};
+
 const sourceInput = document.getElementById('sourceUrl') as HTMLInputElement;
 const vttInput = document.getElementById('vttUrl') as HTMLInputElement;
 const vttBadge = document.getElementById('vttBadge')!;
@@ -164,6 +168,11 @@ document.getElementById('loadSintelHls')?.addEventListener('click', () => {
 document.getElementById('loadSintelDash')?.addEventListener('click', () => {
   player.load({ src: SINTEL_SOURCES.dash, poster: SINTEL_SOURCES.poster, thumbnailVtt: getVttUrl() }).catch(console.error);
   sourceInput.value = SINTEL_SOURCES.dash;
+});
+
+document.getElementById('loadLiveDash')?.addEventListener('click', () => {
+  player.load({ src: LIVE_SOURCES.cmafDash, thumbnailVtt: getVttUrl() }).catch(console.error);
+  sourceInput.value = LIVE_SOURCES.cmafDash;
 });
 
 document.getElementById('themeSelect')?.addEventListener('change', (e) => {
