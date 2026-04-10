@@ -1,0 +1,90 @@
+name: Release Local NPM Tarballs
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: Release tag (example: v0.1.0)
+        required: true
+        type: string
+      release_name:
+        description: Release title shown in GitHub Releases
+        required: true
+        type: string
+      prerelease:
+        description: Mark this release as prerelease
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build workspace
+        run: npm run build
+
+      - name: Pack all packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p release-artifacts
+
+          for pkg in packages/*; do
+            if [[ -f "$pkg/package.json" ]]; then
+              echo "Packing $pkg"
+              (
+                cd "$pkg"
+                npm pack --pack-destination ../../release-artifacts
+              )
+            fi
+          done
+
+          cd release-artifacts
+          shasum -a 256 *.tgz > SHA256SUMS.txt
+
+          {
+            echo "# Flux Package Tarballs"
+            echo
+            echo "Install one or more tarballs locally using:"
+            echo
+            echo '```bash'
+            echo 'npm i ./<package-name>.tgz'
+            echo '```'
+            echo
+            echo "Generated artifacts:"
+            ls -1 *.tgz | sed 's/^/- /'
+          } > RELEASE_ASSETS.md
+
+      - name: Create GitHub Release with tarballs
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag_name }}
+          name: ${{ inputs.release_name }}
+          prerelease: ${{ inputs.prerelease }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          body_path: release-artifacts/RELEASE_ASSETS.md
+          files: |
+            release-artifacts/*.tgz
+            release-artifacts/SHA256SUMS.txt

@@ -90,6 +90,23 @@ npm run test
 npm run test:e2e
 ```
 
+## Release Tarballs via GitHub Actions
+
+You can create local-installable package tarballs and publish them in the GitHub Releases tab.
+
+1. Open GitHub Actions and run `Release Local NPM Tarballs`.
+2. Provide:
+  - `tag_name` (example: `v0.1.0`)
+  - `release_name` (example: `Flux v0.1.0`)
+  - optional `prerelease`
+3. The workflow builds all packages under `packages/*`, runs `npm pack`, and uploads `*.tgz` files plus `SHA256SUMS.txt` to the release.
+
+Install a tarball locally:
+
+```bash
+npm i ./flux-player-0.1.0.tgz
+```
+
 ## Running Tests
 
 ```bash
