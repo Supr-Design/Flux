@@ -4,15 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: Release tag (example: v0.1.0)
+        description: "Release tag (example: v0.1.0)"
         required: true
         type: string
       release_name:
-        description: Release title shown in GitHub Releases
+        description: "Release title shown in GitHub Releases"
         required: true
         type: string
       prerelease:
-        description: Mark this release as prerelease
+        description: "Mark this release as prerelease"
         required: false
         default: false
         type: boolean
