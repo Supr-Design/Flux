@@ -1,4 +1,4 @@
-name: Release Local NPM Tarballs
+name: Release Player Tarball
 
 on:
   workflow_dispatch:
@@ -43,40 +43,36 @@ jobs:
       - name: Build workspace
         run: npm run build
 
-      - name: Pack all packages
+      - name: Pack @flux/player only
         shell: bash
         run: |
           set -euo pipefail
 
           mkdir -p release-artifacts
 
-          for pkg in packages/*; do
-            if [[ -f "$pkg/package.json" ]]; then
-              echo "Packing $pkg"
-              (
-                cd "$pkg"
-                npm pack --pack-destination ../../release-artifacts
-              )
-            fi
-          done
+          echo "Packing packages/player"
+          (
+            cd packages/player
+            npm pack --pack-destination ../../release-artifacts
+          )
 
           cd release-artifacts
           shasum -a 256 *.tgz > SHA256SUMS.txt
 
           {
-            echo "# Flux Package Tarballs"
+            echo "# Flux Player Tarball"
             echo
-            echo "Install one or more tarballs locally using:"
+            echo "Install the player tarball locally using:"
             echo
             echo '```bash'
-            echo 'npm i ./<package-name>.tgz'
+            echo 'npm i ./flux-player-<version>.tgz'
             echo '```'
             echo
-            echo "Generated artifacts:"
+            echo "Generated artifact:"
             ls -1 *.tgz | sed 's/^/- /'
           } > RELEASE_ASSETS.md
 
-      - name: Create GitHub Release with tarballs
+      - name: Create GitHub Release with player tarball
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag_name }}
