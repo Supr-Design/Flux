@@ -264,7 +264,7 @@ export class HlsEngine implements IEngine {
         this.hls.subtitleDisplay = false;
       } else {
         this.hls.subtitleTrack = Number(trackId);
-        this.hls.subtitleDisplay = true;
+        this.hls.subtitleDisplay = false; // DefaultUI renders cues via cuechange
       }
     }
   }

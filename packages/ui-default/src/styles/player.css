@@ -24,10 +24,43 @@
   justify-content: flex-end;
   pointer-events: none;
   transition: opacity 0.3s ease;
+  z-index: 10;
 }
 
 .flux-player-overlay.flux-idle {
   opacity: 0;
+}
+
+/* Subtitle rendering layer — sits below overlay z-index but above video;
+   always at full opacity regardless of control visibility. */
+.flux-player-subtitles {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 16px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 8;
+  padding: 0 8%;
+  transition: bottom 0.3s ease;
+  line-height: 1.5;
+}
+
+/* Raised above the control bar when controls are visible */
+.flux-player-subtitles.flux-subs-raised {
+  bottom: 88px;
+}
+
+.flux-player-subtitle-text {
+  display: inline;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 1rem;
+  padding: 2px 6px;
+  border-radius: 2px;
+  white-space: pre-wrap;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .flux-player-controls {
@@ -96,6 +129,34 @@
   border-radius: var(--flux-player-radius-sm, 4px);
   width: 0%;
   pointer-events: none;
+}
+
+.flux-player-thumbnail-preview {
+  position: absolute;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  pointer-events: none;
+  z-index: 25;
+}
+
+.flux-player-thumbnail-preview.flux-hidden {
+  display: none;
+}
+
+.flux-player-thumbnail-image {
+  width: 160px;
+  height: 90px;
+  display: block;
+  border-radius: 4px;
+  background: #111;
 }
 
 .flux-player-toolbar {

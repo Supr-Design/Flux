@@ -3,6 +3,16 @@ import { icons } from './icons';
 import { A11yHooks } from '@flux/ui-headless';
 import { applyTheme } from '@flux/theme-engine';
 
+interface ThumbnailCue {
+  start: number;
+  end: number;
+  imageUrl: string;
+  x: number | null;
+  y: number | null;
+  w: number | null;
+  h: number | null;
+}
+
 export class DefaultUI {
   private player: PlayerPublicCore;
   private container: HTMLElement;
@@ -25,6 +35,8 @@ export class DefaultUI {
   private progressFill!: HTMLElement;
   private bufferedFill!: HTMLElement;
   private timeline!: HTMLElement;
+  private timelineThumbnailPreview!: HTMLElement;
+  private timelineThumbnailImage!: HTMLImageElement;
   private volumeSlider!: HTMLInputElement;
   private settingsBtn!: HTMLElement;
   private settingsMenu!: HTMLElement;
@@ -42,6 +54,11 @@ export class DefaultUI {
   private controlFocusIndex = 0;
   private menuItems: HTMLElement[] = [];
   private menuFocusIndex = 0;
+  private thumbnailVttUrl: string | null = null;
+  private thumbnailCues: ThumbnailCue[] = [];
+  private thumbnailFetchAbort: AbortController | null = null;
+  private subtitleDisplay!: HTMLElement;
+  private subtitleTrackListeners = new Map<TextTrack, EventListener>();
 
   constructor(player: PlayerPublicCore, target: HTMLElement | string, uiConfig: any = {}) {
     this.player = player;
@@ -120,8 +137,26 @@ export class DefaultUI {
     this.bufferedFill.className = 'flux-player-timeline-buffered';
     this.progressFill = document.createElement('div');
     this.progressFill.className = 'flux-player-timeline-progress';
+
+    this.timelineThumbnailPreview = document.createElement('div');
+    this.timelineThumbnailPreview.className = 'flux-player-thumbnail-preview flux-hidden';
+    this.timelineThumbnailImage = document.createElement('img');
+    this.timelineThumbnailImage.className = 'flux-player-thumbnail-image';
+    this.timelineThumbnailImage.alt = '';
+    this.timelineThumbnailImage.setAttribute('aria-hidden', 'true');
+    this.timelineThumbnailImage.onload = () => {
+      if (this.thumbnailVttUrl) {
+        this.timelineThumbnailPreview.classList.remove('flux-hidden');
+      }
+    };
+    this.timelineThumbnailImage.onerror = () => {
+      this.hideTimelineThumbnail();
+    };
+    this.timelineThumbnailPreview.appendChild(this.timelineThumbnailImage);
+
     this.timeline.appendChild(this.bufferedFill);
     this.timeline.appendChild(this.progressFill);
+    this.timeline.appendChild(this.timelineThumbnailPreview);
     controls.appendChild(this.timeline);
 
     // Toolbar
@@ -190,6 +225,11 @@ export class DefaultUI {
     controls.appendChild(this.settingsMenu);
 
     this.overlay.appendChild(controls);
+    // Subtitle display — appended after overlay so it's always at full opacity
+    // (not affected by overlay opacity transitions when controls are idle)
+    this.subtitleDisplay = document.createElement('div');
+    this.subtitleDisplay.className = 'flux-player-subtitles flux-subs-raised';
+    this.wrapper.appendChild(this.subtitleDisplay);
     this.wrapper.appendChild(this.overlay);
 
     this.container.appendChild(this.wrapper);
@@ -197,6 +237,16 @@ export class DefaultUI {
     
     // Apply default dark theme initially if not styled
     applyTheme(this.wrapper, 'dark');
+  }
+
+  private setControlsIdle(idle: boolean) {
+    if (idle) {
+      this.overlay.classList.add('flux-idle');
+      this.subtitleDisplay.classList.remove('flux-subs-raised');
+    } else {
+      this.overlay.classList.remove('flux-idle');
+      this.subtitleDisplay.classList.add('flux-subs-raised');
+    }
   }
 
   private createBtn(id: string, icon: string, label: string) {
@@ -273,14 +323,15 @@ export class DefaultUI {
     this.listen(document, 'fullscreenchange', this.fullscreenChangeHandler);
 
     const handleDrag = (e: MouseEvent) => {
-      const rect = this.timeline.getBoundingClientRect();
-      let pos = (e.clientX - rect.left) / rect.width;
-      pos = Math.max(0, Math.min(1, pos));
-      const duration = this.player.getState().duration || 0;
-      const targetTime = pos * duration;
+      const hover = this.getTimelineHoverData(e.clientX);
+      if (!hover) {
+        return;
+      }
+      const { position, duration, targetTime } = hover;
 
-      this.progressFill.style.width = `${pos * 100}%`;
+      this.progressFill.style.width = `${position * 100}%`;
       this.timeDisplay.innerText = `${this.formatTime(targetTime)} / ${this.formatTime(duration)}`;
+      this.renderTimelineThumbnail(e);
 
       if (this.uiConfig.seekOnDrag && e.type !== 'mouseup') {
         this.player.seek(targetTime);
@@ -298,6 +349,7 @@ export class DefaultUI {
         this.isDragging = false;
         this.wrapper.classList.remove('flux-dragging');
         handleDrag(e);
+        this.renderTimelineThumbnail(e);
         document.removeEventListener('mousemove', onMouseMove);
         document.removeEventListener('mouseup', onMouseUp);
       }
@@ -314,6 +366,18 @@ export class DefaultUI {
 
     this.listen(this.timeline, 'click', (e: Event) => {
       if (!this.isDragging) handleDrag(e as MouseEvent);
+    });
+
+    this.listen(this.timeline, 'mousemove', (e: Event) => {
+      this.renderTimelineThumbnail(e as MouseEvent);
+    });
+
+    this.listen(this.timeline, 'mouseenter', (e: Event) => {
+      this.renderTimelineThumbnail(e as MouseEvent);
+    });
+
+    this.listen(this.timeline, 'mouseleave', () => {
+      this.hideTimelineThumbnail();
     });
 
     this.listen(this.timeline, 'keydown', (e: Event) => {
@@ -344,11 +408,11 @@ export class DefaultUI {
     this.listen(this.wrapper, 'keydown', (e: Event) => this.handleControlBarKeyDown(e as KeyboardEvent));
 
     const resetIdle = () => {
-      this.overlay.classList.remove('flux-idle');
+      this.setControlsIdle(false);
       clearTimeout(this.idleTimeout);
       if (!this.player.getState().paused && !this.menuOpen) {
         this.idleTimeout = setTimeout(() => {
-          this.overlay.classList.add('flux-idle');
+          this.setControlsIdle(true);
         }, 3000);
       }
     };
@@ -356,8 +420,16 @@ export class DefaultUI {
     this.listen(this.wrapper, 'mousemove', resetIdle);
     this.listen(this.wrapper, 'touchstart', resetIdle);
     this.listen(this.wrapper, 'mouseleave', () => {
+
+          // Subtitle track binding — bind existing tracks and watch for new ones
+          for (let i = 0; i < this.videoEl.textTracks.length; i++) {
+            this.bindSubtitleTrack(this.videoEl.textTracks[i]);
+          }
+          const onAddTrack = (e: TrackEvent) => this.bindSubtitleTrack(e.track as TextTrack);
+          this.videoEl.textTracks.addEventListener('addtrack', onAddTrack);
+          this.domCleans.push(() => this.videoEl.textTracks.removeEventListener('addtrack', onAddTrack));
       if (!this.player.getState().paused && !this.menuOpen) {
-        this.overlay.classList.add('flux-idle');
+        this.setControlsIdle(true);
       }
     });
   }
@@ -548,6 +620,309 @@ export class DefaultUI {
     }
   }
 
+  private getTimelineHoverData(clientX: number): { position: number; duration: number; targetTime: number } | null {
+    const rect = this.timeline.getBoundingClientRect();
+    if (rect.width <= 0) {
+      return null;
+    }
+
+    let position = (clientX - rect.left) / rect.width;
+    position = Math.max(0, Math.min(1, position));
+
+    const duration = this.player.getState().duration || 0;
+    return {
+      position,
+      duration,
+      targetTime: position * duration
+    };
+  }
+
+  private resolveThumbnailVttUrl(state: PlayerStateSnapshot): string | null {
+    const fromUiConfig = typeof this.uiConfig?.thumbnailVtt === 'string' ? this.uiConfig.thumbnailVtt.trim() : '';
+    if (fromUiConfig.length > 0) {
+      return fromUiConfig;
+    }
+
+    const fromSource = state.source?.thumbnailVtt?.trim() || '';
+    return fromSource.length > 0 ? fromSource : null;
+  }
+
+  private async syncThumbnailTrack(state: PlayerStateSnapshot): Promise<void> {
+    const nextThumbnailVttUrl = this.resolveThumbnailVttUrl(state);
+    if (nextThumbnailVttUrl === this.thumbnailVttUrl) {
+      return;
+    }
+
+    this.thumbnailVttUrl = nextThumbnailVttUrl;
+    this.thumbnailCues = [];
+    this.hideTimelineThumbnail();
+
+    if (!nextThumbnailVttUrl) {
+      return;
+    }
+
+    this.thumbnailFetchAbort?.abort();
+    this.thumbnailFetchAbort = new AbortController();
+
+    try {
+      const response = await fetch(nextThumbnailVttUrl, { signal: this.thumbnailFetchAbort.signal });
+      if (!response.ok) {
+        throw new Error(`Failed to fetch thumbnail VTT: ${response.status}`);
+      }
+      const vttText = await response.text();
+      this.thumbnailCues = this.parseThumbnailVtt(vttText, nextThumbnailVttUrl);
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError') {
+        console.warn('[DefaultUI] Unable to load thumbnail VTT', error);
+      }
+      this.thumbnailCues = [];
+    }
+  }
+
+  private parseThumbnailVtt(vttText: string, vttUrl: string): ThumbnailCue[] {
+    const lines = vttText.split(/\r?\n/);
+    const cues: ThumbnailCue[] = [];
+
+    let index = 0;
+    while (index < lines.length) {
+      const line = lines[index].trim();
+      if (!line || line.toUpperCase() === 'WEBVTT' || line.startsWith('NOTE')) {
+        index += 1;
+        continue;
+      }
+
+      let timingLine = line;
+      if (!timingLine.includes('-->') && index + 1 < lines.length) {
+        timingLine = lines[index + 1].trim();
+        index += 1;
+      }
+
+      if (!timingLine.includes('-->')) {
+        index += 1;
+        continue;
+      }
+
+      const [startRaw, endRawWithSettings] = timingLine.split('-->').map((part) => part.trim());
+      const endRaw = endRawWithSettings.split(/\s+/)[0];
+      const start = this.parseVttTime(startRaw);
+      const end = this.parseVttTime(endRaw);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+        index += 1;
+        continue;
+      }
+
+      index += 1;
+      const textLines: string[] = [];
+      while (index < lines.length && lines[index].trim() !== '') {
+        textLines.push(lines[index].trim());
+        index += 1;
+      }
+
+      const payload = textLines.find((entry) => this.isThumbnailPayload(entry)) || '';
+      const parsedCue = this.parseThumbnailCuePayload(payload, vttUrl);
+      if (parsedCue) {
+        cues.push({
+          start,
+          end,
+          ...parsedCue
+        });
+      }
+
+      while (index < lines.length && lines[index].trim() === '') {
+        index += 1;
+      }
+    }
+
+    return cues;
+  }
+
+  private parseVttTime(value: string): number {
+    const parts = value.split(':');
+    if (parts.length < 2 || parts.length > 3) {
+      return Number.NaN;
+    }
+
+    const secondsPart = Number(parts[parts.length - 1]);
+    const minutesPart = Number(parts[parts.length - 2]);
+    const hoursPart = parts.length === 3 ? Number(parts[0]) : 0;
+
+    if (!Number.isFinite(hoursPart) || !Number.isFinite(minutesPart) || !Number.isFinite(secondsPart)) {
+      return Number.NaN;
+    }
+
+    return (hoursPart * 3600) + (minutesPart * 60) + secondsPart;
+  }
+
+  private parseThumbnailCuePayload(
+    payload: string,
+    vttUrl: string
+  ): Omit<ThumbnailCue, 'start' | 'end'> | null {
+    if (!payload) {
+      return null;
+    }
+
+    const [rawImageUrl, fragment = ''] = payload.split('#', 2);
+    if (!rawImageUrl) {
+      return null;
+    }
+
+    let imageUrl = rawImageUrl;
+    try {
+      imageUrl = new URL(rawImageUrl, vttUrl).toString();
+    } catch {
+      imageUrl = rawImageUrl;
+    }
+
+    let x: number | null = null;
+    let y: number | null = null;
+    let w: number | null = null;
+    let h: number | null = null;
+
+    const match = fragment.match(/xywh=(\d+),(\d+),(\d+),(\d+)/i);
+    if (match) {
+      x = Number(match[1]);
+      y = Number(match[2]);
+      w = Number(match[3]);
+      h = Number(match[4]);
+    }
+
+    return { imageUrl, x, y, w, h };
+  }
+
+  private isThumbnailPayload(payload: string): boolean {
+    const trimmed = payload.trim();
+    if (!trimmed) {
+      return false;
+    }
+
+    // Accept absolute URLs, root-relative URLs, and common image file paths.
+    return /^(https?:\/\/|\/|\.\/|\.\.\/|[^\s]+\.(jpg|jpeg|png|webp|avif|gif|svg))(#xywh=\d+,\d+,\d+,\d+)?(\?.*)?$/i.test(trimmed);
+  }
+
+  private findThumbnailCue(time: number): ThumbnailCue | null {
+    if (this.thumbnailCues.length === 0) {
+      return null;
+    }
+
+    for (const cue of this.thumbnailCues) {
+      if (time >= cue.start && time < cue.end) {
+        return cue;
+      }
+    }
+
+    const lastCue = this.thumbnailCues[this.thumbnailCues.length - 1];
+    if (time >= lastCue.start) {
+      return lastCue;
+    }
+
+    return null;
+  }
+
+  private renderTimelineThumbnail(event: MouseEvent): void {
+    if (!this.thumbnailVttUrl || this.thumbnailCues.length === 0) {
+      this.hideTimelineThumbnail();
+      return;
+    }
+
+    const state = this.player.getState();
+    if (state.isLive || !Number.isFinite(state.duration) || state.duration <= 0) {
+      this.hideTimelineThumbnail();
+      return;
+    }
+
+    const hover = this.getTimelineHoverData(event.clientX);
+    if (!hover) {
+      this.hideTimelineThumbnail();
+      return;
+    }
+
+    const cue = this.findThumbnailCue(hover.targetTime);
+    if (!cue) {
+      this.hideTimelineThumbnail();
+      return;
+    }
+
+    const isSpriteMode = cue.x !== null && cue.y !== null && cue.w !== null && cue.h !== null;
+    this.timelineThumbnailImage.style.objectFit = isSpriteMode ? 'none' : 'cover';
+
+    if (isSpriteMode) {
+      this.timelineThumbnailImage.style.objectPosition = `-${cue.x}px -${cue.y}px`;
+      this.timelineThumbnailImage.style.width = `${cue.w}px`;
+      this.timelineThumbnailImage.style.height = `${cue.h}px`;
+    } else {
+      this.timelineThumbnailImage.style.objectPosition = '50% 50%';
+      this.timelineThumbnailImage.style.width = '160px';
+      this.timelineThumbnailImage.style.height = '90px';
+    }
+
+    const rect = this.timeline.getBoundingClientRect();
+    const previewWidth = this.timelineThumbnailPreview.offsetWidth || 160;
+    const leftPx = hover.position * rect.width;
+    const clampedLeftPx = Math.max(previewWidth / 2, Math.min(rect.width - previewWidth / 2, leftPx));
+    this.timelineThumbnailPreview.style.left = `${clampedLeftPx}px`;
+
+    // Only update src if it changed — onload will reveal the preview.
+    // If already loaded and cached, reveal immediately.
+    if (this.timelineThumbnailImage.src !== cue.imageUrl) {
+      // Hide while new image is in-flight so the dark box never flashes
+      this.timelineThumbnailPreview.classList.add('flux-hidden');
+      this.timelineThumbnailImage.src = cue.imageUrl;
+    } else if (this.timelineThumbnailImage.complete && this.timelineThumbnailImage.naturalWidth > 0) {
+      // Already in cache — show immediately
+      this.timelineThumbnailPreview.classList.remove('flux-hidden');
+    }
+    // Otherwise wait for the onload callback to reveal it
+  }
+
+  private hideTimelineThumbnail(): void {
+    this.timelineThumbnailPreview.classList.add('flux-hidden');
+  }
+
+  private bindSubtitleTrack(track: TextTrack) {
+    if (this.subtitleTrackListeners.has(track)) return;
+    const handler = () => {
+      // Keep track in 'hidden' mode so the browser does not render natively;
+      // cuechange still fires for hidden tracks, letting us render ourselves.
+      if (track.mode === 'showing') track.mode = 'hidden';
+      this.renderSubtitleCues();
+    };
+    track.addEventListener('cuechange', handler);
+    this.subtitleTrackListeners.set(track, handler);
+    this.domCleans.push(() => {
+      track.removeEventListener('cuechange', handler);
+      this.subtitleTrackListeners.delete(track);
+    });
+  }
+
+  private renderSubtitleCues() {
+    const lines: string[] = [];
+    for (let i = 0; i < this.videoEl.textTracks.length; i++) {
+      const track = this.videoEl.textTracks[i];
+      if (track.mode === 'disabled' || !track.activeCues) continue;
+      for (let j = 0; j < track.activeCues.length; j++) {
+        const cue = track.activeCues[j] as VTTCue;
+        // Strip VTT inline tags (<b>, <i>, <c.class>, ruby, etc.)
+        const plain = (cue.text ?? '').trim().replace(/<[^>]+>/g, '').trim();
+        if (plain) lines.push(plain);
+      }
+    }
+    if (lines.length === 0) {
+      this.subtitleDisplay.innerHTML = '';
+      return;
+    }
+    this.subtitleDisplay.innerHTML = lines
+      .map(l => `<span class="flux-player-subtitle-text">${this.htmlEscape(l)}</span>`)
+      .join('<br>');
+  }
+
+  private htmlEscape(str: string): string {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   private handlePrimaryAction() {
     const state = this.player.getState();
     if (state.ended) {
@@ -571,6 +946,10 @@ export class DefaultUI {
   }
 
   private updateState(state: PlayerStateSnapshot) {
+    this.syncThumbnailTrack(state).catch((error) => {
+      console.warn('[DefaultUI] Thumbnail sync failed', error);
+    });
+
     if (state.paused) {
       if (!this.uiPaused) {
         this.uiPaused = true;
@@ -578,7 +957,7 @@ export class DefaultUI {
         if (!state.error && !state.ended) {
           this.bigPlay.classList.remove('flux-hidden');
         }
-        this.overlay.classList.remove('flux-idle');
+        this.setControlsIdle(false);
         clearTimeout(this.idleTimeout);
       }
     } else {
@@ -587,11 +966,11 @@ export class DefaultUI {
         this.playBtn.innerHTML = icons.pause;
         this.bigPlay.classList.add('flux-hidden');
         this.replayBtn.classList.add('flux-hidden');
-        this.overlay.classList.remove('flux-idle');
+        this.setControlsIdle(false);
         clearTimeout(this.idleTimeout);
         if (!this.menuOpen) {
           this.idleTimeout = setTimeout(() => {
-            this.overlay.classList.add('flux-idle');
+            this.setControlsIdle(true);
           }, 3000);
         }
       }
@@ -616,7 +995,7 @@ export class DefaultUI {
     if (state.ended && !state.error) {
       this.bigPlay.classList.add('flux-hidden');
       this.replayBtn.classList.remove('flux-hidden');
-      this.overlay.classList.remove('flux-idle');
+      this.setControlsIdle(false);
       this.playBtn.innerHTML = icons.replay;
     } else {
       this.replayBtn.classList.add('flux-hidden');
@@ -767,6 +1146,7 @@ export class DefaultUI {
   }
 
   destroy() {
+    this.thumbnailFetchAbort?.abort();
     this.cleans.forEach(c => c());
     this.domCleans.forEach(c => c());
     this.domCleans = [];
