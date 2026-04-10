@@ -1,0 +1,32 @@
+{
+  "name": "@flux/ui-default",
+  "version": "0.1.0",
+  "description": "Default UI implementation",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    },
+    "./styles/player.css": "./src/styles/player.css"
+  },
+  "files": [
+    "dist",
+    "src/styles/player.css"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@flux/core": "*",
+    "@flux/theme-engine": "*",
+    "@flux/ui-headless": "*"
+  },
+  "devDependencies": {
+    "typescript": "*"
+  }
+}

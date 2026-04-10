@@ -1,0 +1,172 @@
+export type SourceType = 'auto' | 'mp4' | 'webm' | 'hls' | 'dash';
+
+export interface PlayerSource {
+  src: string;
+  type?: SourceType;
+  mimeType?: string;
+  poster?: string;
+  autoplay?: boolean;
+  muted?: boolean;
+  loop?: boolean;
+  title?: string;
+}
+
+export interface SourceMetadata {
+  src: string;
+  requestedType: SourceType;
+  detectedType: SourceType;
+  mimeType: string | null;
+  title: string | null;
+  poster: string | null;
+}
+
+export interface ThemeOverrideConfig {
+  [key: string]: string | Record<string, string>;
+}
+
+export interface UIConfig {
+  headless?: boolean;
+  target?: string | HTMLElement;
+  seekOnDrag?: boolean;
+  [key: string]: any;
+}
+
+export interface AnalyticsConfig {
+  adapter?: (event: string, payload: any) => void;
+  [key: string]: any;
+}
+
+export interface PlayerConfig {
+  source: PlayerSource;
+  theme?: string | ThemeOverrideConfig;
+  ui?: UIConfig;
+  analytics?: AnalyticsConfig;
+  devtools?: boolean;
+}
+
+export interface TrackModel {
+  id: string;
+  label: string;
+  language?: string;
+  selected: boolean;
+  kind?: string;
+}
+
+export interface QualityModel {
+  id: string | number;
+  label: string;
+  bitrate?: number;
+  width?: number;
+  height?: number;
+  selected: boolean;
+}
+
+export interface PlayerStateSnapshot {
+  status: 'idle' | 'loading' | 'ready' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error';
+  currentTime: number;
+  duration: number;
+  paused: boolean;
+  ended: boolean;
+  buffering: boolean;
+  muted: boolean;
+  volume: number;
+  playbackRate: number;
+  buffered: { start: number; end: number }[];
+  selectedQuality: string | number | 'auto';
+  availableQualities: QualityModel[];
+  selectedSubtitle: string | null;
+  availableSubtitles: TrackModel[];
+  selectedAudioTrack: string;
+  availableAudioTracks: TrackModel[];
+  engineType: string;
+  readyState: number;
+  error: ErrorModel | null;
+  isLive: boolean;
+  isDvr: boolean;
+  source: SourceMetadata | null;
+}
+
+export type PlayerStatsSnapshot = PlayerStateSnapshot;
+
+export interface ErrorModel {
+  code: string;
+  message: string;
+  engine: string;
+  recoverable: boolean;
+  originalError?: any;
+}
+
+export interface SessionTraceEvent {
+  at: number;
+  sinceStartMs: number;
+  event: string;
+  category: 'lifecycle' | 'playback' | 'qoe' | 'error' | 'track';
+  payload: any;
+}
+
+export interface PlayerInstance {
+  load(source: PlayerSource): Promise<void>;
+  play(): Promise<void>;
+  pause(): void;
+  destroy(): Promise<void>;
+  seek(time: number): void;
+  setVolume(volume: number): void;
+  setMuted(muted: boolean): void;
+  setPlaybackRate(rate: number): void;
+  setTheme(theme: string | ThemeOverrideConfig): void;
+  setQuality(level: string | number | "auto"): void;
+  setSubtitle(trackId: string | null): void;
+  setAudioTrack(trackId: string): void;
+  getState(): PlayerStateSnapshot;
+  getStats(): PlayerStatsSnapshot;
+  on(event: string, cb: (...args: any[]) => void): () => void;
+  setDevtoolsVisible?(visible: boolean): void;
+  isDevtoolsVisible?(): boolean;
+  getSessionTrace?(): SessionTraceEvent[];
+}
+
+export interface EngineEvents {
+  play: void;
+  pause: void;
+  playing: void;
+  ended: void;
+  seeked: { currentTime: number };
+  timeupdate: { currentTime: number };
+  durationchange: { duration: number };
+  volumechange: { volume: number; muted: boolean };
+  ratechange: { playbackRate: number };
+  progress: { buffered: { start: number; end: number }[] };
+  qualitychange: { level: string | number | 'auto' };
+  trackschange: {
+    qualities: QualityModel[];
+    subtitles: TrackModel[];
+    audioTracks: TrackModel[];
+  };
+  error: { error: ErrorModel };
+  ready: void;
+  waiting: void;
+}
+
+export interface IEngine {
+  readonly id: string;
+  readonly isNative: boolean;
+  canPlayType(type: string): boolean;
+  canPlaySource(source: string): boolean;
+  load(source: PlayerSource): Promise<void>;
+  play(): Promise<void>;
+  pause(): void;
+  destroy(): Promise<void>;
+  seek(time: number): void;
+  setVolume(volume: number): void;
+  setMuted(muted: boolean): void;
+  setPlaybackRate(rate: number): void;
+  setQuality(level: string | number | "auto"): void;
+  setSubtitle(trackId: string | null): void;
+  setAudioTrack(trackId: string): void;
+  
+  // Attach to physical video element
+  attach(video: HTMLVideoElement): void;
+  
+  on<K extends keyof EngineEvents>(event: K, cb: (payload: EngineEvents[K]) => void): () => void;
+  off<K extends keyof EngineEvents>(event: K, cb: (payload: EngineEvents[K]) => void): void;
+}

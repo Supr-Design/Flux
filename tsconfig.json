@@ -1,0 +1,16 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/engine-native" },
+    { "path": "packages/engine-hls" },
+    { "path": "packages/engine-dash" },
+    { "path": "packages/ui-headless" },
+    { "path": "packages/ui-default" },
+    { "path": "packages/theme-engine" },
+    { "path": "packages/analytics" },
+    { "path": "packages/devtools" },
+    { "path": "packages/player" },
+    { "path": "apps/demo" }
+  ]
+}

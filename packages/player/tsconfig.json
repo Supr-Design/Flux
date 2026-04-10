@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    { "path": "../core" },
+    { "path": "../engine-native" },
+    { "path": "../engine-hls" },
+    { "path": "../engine-dash" },
+    { "path": "../ui-default" },
+    { "path": "../ui-headless" },
+    { "path": "../theme-engine" },
+    { "path": "../devtools" },
+    { "path": "../analytics" }
+  ]
+}

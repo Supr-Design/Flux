@@ -1,0 +1,19 @@
+{
+  "name": "@flux/demo",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "npx vite",
+    "build": "npx vite build",
+    "preview": "npx vite preview"
+  },
+  "devDependencies": {
+    "@flux/core": "*",
+    "@flux/player": "*",
+    "@flux/theme-engine": "*",
+    "@flux/ui-default": "*",
+    "typescript": "*",
+    "vite": "^8.0.7"
+  }
+}
