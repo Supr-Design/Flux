@@ -687,6 +687,7 @@ export class DefaultUI {
   private renderMenu() {
     const state = this.player.getState();
     this.settingsMenu.innerHTML = '';
+    const resolvedSelectedSubtitleId = state.selectedSubtitle ?? state.availableSubtitles.find((track: any) => track.selected)?.id ?? null;
 
     // Qualities
     this.addMenuSection('Quality', state.availableQualities.map((q: any) => ({
@@ -713,12 +714,12 @@ export class DefaultUI {
     this.addMenuSection('Captions', state.availableSubtitles.map((t: any) => ({
       id: t.id,
       label: t.label,
-      active: t.selected,
+      active: resolvedSelectedSubtitleId === t.id,
       onClick: () => this.player.setSubtitle(t.id)
     })).concat(state.availableSubtitles.length > 0 ? [{
       id: 'off',
       label: 'Off',
-      active: state.selectedSubtitle === null,
+      active: resolvedSelectedSubtitleId === null,
       onClick: () => this.player.setSubtitle(null)
     }] : []));
     const speedOptions = [0.5, 0.75, 1, 1.25, 1.5, 2].map((value) => ({
