@@ -1067,11 +1067,11 @@ await player.load({ src: 'https://example.com/live.mpd' });</pre>
 
         <article class="doc-card full">
           <h3>Distribution Model (Single Package)</h3>
-          <p>Flux is developed as a monorepo internally, but external integration is intentionally simplified to one public package: <strong>@flux/player</strong>.</p>
+          <p>Flux is developed as a monorepo internally, while consumer integration targets one entry package: <strong>@flux/player</strong>.</p>
           <ul class="doc-list">
             <li><strong>Install target:</strong> <code>@flux/player</code> (single dependency for app teams).</li>
-            <li><strong>Release artifacts:</strong> GitHub Action <strong>Release Player Tarball</strong> publishes only the player <code>.tgz</code>.</li>
-            <li><strong>Local install from release:</strong> <code>npm i ./flux-player-&lt;version&gt;.tgz</code></li>
+            <li><strong>Release artifacts:</strong> GitHub Action <strong>Release Player Bundle Tarballs</strong> publishes player + internal <code>@flux/*</code> tarballs.</li>
+            <li><strong>Local install from release:</strong> <code>npm i ./*.tgz</code></li>
             <li><strong>Internal packages:</strong> treated as implementation details, not required for consumers.</li>
           </ul>
         </article>

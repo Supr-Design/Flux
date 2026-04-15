@@ -1,4 +1,4 @@
-name: Release Player Tarball
+name: Release Player Bundle Tarballs
 
 on:
   workflow_dispatch:
@@ -43,14 +43,39 @@ jobs:
       - name: Build workspace
         run: npm run build
 
-      - name: Pack @flux/player only
+      - name: Pack @flux/player + internal dependencies
         shell: bash
         run: |
           set -euo pipefail
 
           mkdir -p release-artifacts
 
-          echo "Packing packages/player"
+          # Collect internal dependencies declared by @flux/player.
+          mapfile -t INTERNAL_DEPS < <(
+            node -e "
+              const pkg = require('./packages/player/package.json');
+              const deps = Object.keys(pkg.dependencies || {})
+                .filter((name) => name.startsWith('@flux/'))
+                .filter((name) => name !== '@flux/player');
+              for (const dep of deps) console.log(dep);
+            "
+          )
+
+          # Pack each internal dependency first, then player.
+          for dep in "${INTERNAL_DEPS[@]}"; do
+            dep_dir="packages/${dep#@flux/}"
+            if [[ -f "$dep_dir/package.json" ]]; then
+              echo "Packing $dep ($dep_dir)"
+              (
+                cd "$dep_dir"
+                npm pack --pack-destination ../../release-artifacts
+              )
+            else
+              echo "Skipping $dep (no local package dir found)"
+            fi
+          done
+
+          echo "Packing @flux/player (packages/player)"
           (
             cd packages/player
             npm pack --pack-destination ../../release-artifacts
@@ -60,19 +85,19 @@ jobs:
           shasum -a 256 *.tgz > SHA256SUMS.txt
 
           {
-            echo "# Flux Player Tarball"
+            echo "# Flux Player Bundle Tarballs"
             echo
-            echo "Install the player tarball locally using:"
+            echo "Install locally from release artifacts (player + internal packages):"
             echo
             echo '```bash'
-            echo 'npm i ./flux-player-<version>.tgz'
+            echo 'npm i ./*.tgz'
             echo '```'
             echo
-            echo "Generated artifact:"
+            echo "Generated artifacts:"
             ls -1 *.tgz | sed 's/^/- /'
           } > RELEASE_ASSETS.md
 
-      - name: Create GitHub Release with player tarball
+      - name: Create GitHub Release with package bundle
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag_name }}

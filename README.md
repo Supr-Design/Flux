@@ -92,19 +92,19 @@ npm run test:e2e
 
 ## Release Tarballs via GitHub Actions
 
-You can create a local-installable tarball for `@flux/player` and publish it in the GitHub Releases tab.
+You can create local-installable tarballs for `@flux/player` and its internal `@flux/*` dependencies, then publish them in the GitHub Releases tab.
 
-1. Open GitHub Actions and run `Release Player Tarball`.
+1. Open GitHub Actions and run `Release Player Bundle Tarballs`.
 2. Provide:
   - `tag_name` (example: `v0.1.0`)
   - `release_name` (example: `Flux v0.1.0`)
   - optional `prerelease`
-3. The workflow builds the workspace, packs `packages/player`, and uploads the player `.tgz` plus `SHA256SUMS.txt` to the release.
+3. The workflow builds the workspace, packs `packages/player` and all internal dependencies required by `@flux/player`, and uploads all `.tgz` files plus `SHA256SUMS.txt` to the release.
 
-Install a tarball locally:
+Install from downloaded release artifacts:
 
 ```bash
-npm i ./flux-player-0.1.0.tgz
+npm i ./*.tgz
 ```
 
 ## Running Tests
