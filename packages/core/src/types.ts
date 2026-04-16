@@ -38,12 +38,33 @@ export interface AnalyticsConfig {
   [key: string]: any;
 }
 
+export interface PerformanceConfig {
+  startupMode?: 'balanced' | 'fast-first-frame';
+  startupStrategy?: 'aggressive' | 'balanced' | 'safe';
+  startupBufferSeconds?: number;
+  manifestFastPath?: boolean;
+}
+
+export interface AbrConfig {
+  startupProfile?: 'fast' | 'balanced' | 'quality';
+  upgradeAggression?: 'low' | 'medium' | 'high';
+  rebufferSafetyBias?: 'low' | 'medium' | 'high';
+}
+
+export interface AutoInitConfig {
+  enabled?: boolean;
+  selector?: string;
+}
+
 export interface PlayerConfig {
   source: PlayerSource;
   theme?: string | ThemeOverrideConfig;
   ui?: UIConfig;
   analytics?: AnalyticsConfig;
   devtools?: boolean;
+  performance?: PerformanceConfig;
+  abr?: AbrConfig;
+  autoInit?: AutoInitConfig;
 }
 
 export interface TrackModel {
@@ -98,12 +119,56 @@ export interface ErrorModel {
   originalError?: any;
 }
 
+export interface StartupReadinessSnapshot {
+  mediaSourceReadyState: string | null;
+  sourceBuffersUpdating: boolean | null;
+  bufferAheadSeconds: number | null;
+  videoReadyState: number | null;
+  appendQueueDepth?: number | null;
+  appendWaitActive?: boolean | null;
+  appendBackpressureCount?: number | null;
+  // Backward-compatible aliases.
+  appendQueueBlocked?: boolean | null;
+  appendCollisions?: number | null;
+}
+
 export interface SessionTraceEvent {
   at: number;
   sinceStartMs: number;
   event: string;
   category: 'lifecycle' | 'playback' | 'qoe' | 'error' | 'track';
   payload: any;
+}
+
+export interface StartupMetrics {
+  playerCreatedAt: number;
+  sourceLoadRequestedAt: number | null;
+  manifestRequestStartedAt: number | null;
+  manifestReceivedAt: number | null;
+  manifestParseStartedAt: number | null;
+  manifestParseCompletedAt: number | null;
+  firstSegmentRequestStartedAt: number | null;
+  firstSegmentReceivedAt: number | null;
+  firstAppendCompletedAt: number | null;
+  playCalledAt: number | null;
+  firstFrameAt: number | null;
+  startupCompletedAt: number | null;
+  /** play() called → first frame rendered */
+  startupDurationMs: number | null;
+  /** source load requested → first frame rendered */
+  sourceLoadToFirstFrameMs: number | null;
+  /** play() called → first frame rendered (alias of startupDurationMs, always explicit) */
+  playToFirstFrameMs: number | null;
+  /** manifest received → first frame rendered */
+  manifestToFirstFrameMs: number | null;
+  totalRebufferCount: number;
+  totalRebufferDurationMs: number;
+  /** Stalls that occurred before the first frame — startup buffering, not rebuffers */
+  startupStallCount: number;
+  startupStallMs: number;
+  retryEvents: number;
+  errorEvents: number;
+  bitrateOverTime: Array<{ at: number; bitrate: number }>;
 }
 
 export interface PlayerInstance {
@@ -121,6 +186,8 @@ export interface PlayerInstance {
   setAudioTrack(trackId: string): void;
   getState(): PlayerStateSnapshot;
   getStats(): PlayerStatsSnapshot;
+  getStartupMetrics?(): StartupMetrics;
+  printStartupReport?(): void;
   on(event: string, cb: (...args: any[]) => void): () => void;
   setDevtoolsVisible?(visible: boolean): void;
   isDevtoolsVisible?(): boolean;
@@ -143,6 +210,11 @@ export interface EngineEvents {
     qualities: QualityModel[];
     subtitles: TrackModel[];
     audioTracks: TrackModel[];
+  };
+  telemetry: {
+    name: string;
+    at: number;
+    data?: any;
   };
   error: { error: ErrorModel };
   ready: void;
@@ -168,6 +240,12 @@ export interface IEngine {
   
   // Attach to physical video element
   attach(video: HTMLVideoElement): void;
+
+  /** Optional: pre-warm the underlying library (dynamic import + any init work) before load() is called. */
+  preload?(): Promise<void>;
+
+  /** Optional: expose engine-specific startup readiness so play() can wait for stable MSE state. */
+  getStartupReadiness?(): StartupReadinessSnapshot | null;
   
   on<K extends keyof EngineEvents>(event: K, cb: (payload: EngineEvents[K]) => void): () => void;
   off<K extends keyof EngineEvents>(event: K, cb: (payload: EngineEvents[K]) => void): void;

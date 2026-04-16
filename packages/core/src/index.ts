@@ -8,7 +8,10 @@ import {
   PlayerSource, 
   PlayerStateSnapshot, 
   PlayerStatsSnapshot,
-  IEngine
+  IEngine,
+  PerformanceConfig,
+  AbrConfig,
+  StartupReadinessSnapshot
 } from './types';
 import { PlayerState } from './PlayerState';
 import { EventBus } from './EventBus';
@@ -31,6 +34,9 @@ export interface PlayerPublicCore {
   getState(): PlayerStateSnapshot;
   getStats(): PlayerStatsSnapshot;
   on(event: string, cb: (...args: any[]) => void): () => void;
+  setPerformance(config?: PerformanceConfig): void;
+  setAbr(config?: AbrConfig): void;
+  getStartupReadiness(): StartupReadinessSnapshot | null;
   
   // Expose underlying classes for extension
   bus: EventBus;
@@ -50,6 +56,17 @@ export class CorePlayerController implements PlayerPublicCore {
   private currentVideoElement: HTMLVideoElement | null = null;
   private cleans: Array<() => void> = [];
   private pendingSeekTime: number | null = null;
+  private performance: Required<PerformanceConfig> = {
+    startupMode: 'balanced',
+    startupStrategy: 'balanced',
+    startupBufferSeconds: 1.2,
+    manifestFastPath: false
+  };
+  private abr: Required<AbrConfig> = {
+    startupProfile: 'balanced',
+    upgradeAggression: 'medium',
+    rebufferSafetyBias: 'medium'
+  };
 
   constructor() {
     this.bus = new EventBus();
@@ -64,7 +81,31 @@ export class CorePlayerController implements PlayerPublicCore {
     }
   }
 
+  setPerformance(config?: PerformanceConfig): void {
+    this.performance = {
+      startupMode: config?.startupMode ?? 'balanced',
+      startupStrategy: config?.startupStrategy ?? 'balanced',
+      startupBufferSeconds: config?.startupBufferSeconds ?? 1.2,
+      manifestFastPath: config?.manifestFastPath ?? false
+    };
+    this.bus.emit('performance:updated', this.performance);
+  }
+
+  setAbr(config?: AbrConfig): void {
+    this.abr = {
+      startupProfile: config?.startupProfile ?? 'balanced',
+      upgradeAggression: config?.upgradeAggression ?? 'medium',
+      rebufferSafetyBias: config?.rebufferSafetyBias ?? 'medium'
+    };
+    this.bus.emit('abr:updated', this.abr);
+  }
+
+  getStartupReadiness(): StartupReadinessSnapshot | null {
+    return this.currentEngine?.getStartupReadiness?.() ?? null;
+  }
+
   async load(source: PlayerSource): Promise<void> {
+    this.bus.emit('startup:mode', { mode: this.performance.startupMode, startupBufferSeconds: this.performance.startupBufferSeconds });
     const detectedType = detectSourceType(source.src, source.mimeType);
     const requestedType = source.type && source.type !== 'auto' ? source.type : detectedType;
     this.state.update({
@@ -113,6 +154,10 @@ export class CorePlayerController implements PlayerPublicCore {
     }
 
     this.currentEngine = engine;
+    (this.currentEngine as any).setRuntimeConfig?.({
+      performance: this.performance,
+      abr: this.abr
+    });
     this.pendingSeekTime = null;
     if (this.currentVideoElement) {
       this.currentEngine.attach(this.currentVideoElement);
@@ -141,13 +186,23 @@ export class CorePlayerController implements PlayerPublicCore {
   private bindEngine(engine: IEngine) {
     this.cleans.forEach(clean => clean());
     this.cleans = [
-      engine.on('play', () => this.state.update({ paused: false, ended: false, status: 'playing' })),
-      engine.on('playing', () => this.state.update({ paused: false, readyState: 4, buffering: false, ended: false, status: 'playing' })),
+      engine.on('play', () => {
+        this.state.update({ paused: false, ended: false, status: 'playing' });
+        this.bus.emit('play');
+      }),
+      engine.on('playing', () => {
+        this.state.update({ paused: false, readyState: 4, buffering: false, ended: false, status: 'playing' });
+        this.bus.emit('playing');
+      }),
       engine.on('pause', () => {
         const state = this.getState();
         this.state.update({ paused: true, status: state.ended ? 'ended' : 'paused' });
+        this.bus.emit('pause');
       }),
-      engine.on('ended', () => this.state.update({ paused: true, ended: true, buffering: false, status: 'ended' })),
+      engine.on('ended', () => {
+        this.state.update({ paused: true, ended: true, buffering: false, status: 'ended' });
+        this.bus.emit('ended');
+      }),
       engine.on('seeked', ({ currentTime }) => {
         this.state.update({ currentTime, buffering: false, status: this.getState().paused ? 'paused' : 'playing' });
         if (this.pendingSeekTime !== null) {
@@ -168,6 +223,12 @@ export class CorePlayerController implements PlayerPublicCore {
           availableAudioTracks: audioTracks
         });
       }),
+      engine.on('telemetry', (payload) => {
+        this.bus.emit('telemetry', {
+          engine: engine.id,
+          ...(payload || {})
+        });
+      }),
       engine.on('error', ({ error }) => {
         if (error?.recoverable) {
           this.state.update({ error: null });
@@ -177,8 +238,14 @@ export class CorePlayerController implements PlayerPublicCore {
         this.state.update({ error, status: 'error', buffering: false });
         this.bus.emit('error', error);
       }),
-      engine.on('ready', () => this.state.update({ readyState: 4, buffering: false, status: this.getState().paused ? 'ready' : 'playing' })),
-      engine.on('waiting', () => this.state.update({ readyState: 2, buffering: true, status: 'buffering' }))
+      engine.on('ready', () => {
+        this.state.update({ readyState: 4, buffering: false, status: this.getState().paused ? 'ready' : 'playing' });
+        this.bus.emit('ready');
+      }),
+      engine.on('waiting', () => {
+        this.state.update({ readyState: 2, buffering: true, status: 'buffering' });
+        this.bus.emit('waiting');
+      })
     ];
   }
 
