@@ -1,5 +1,4 @@
 import { createPlayer } from '@flux/player';
-// @ts-expect-error Side-effect CSS import is resolved by Vite at runtime.
 import '@flux/ui-default/styles/player.css';
 
 const DEMO_SOURCES = {

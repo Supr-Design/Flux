@@ -10,16 +10,27 @@ export class DashEngine implements IEngine {
   private lastSource: PlayerSource | null = null;
   private retryCount = 0;
   private readonly maxRetries = 2;
-  private runtimeConfig = {
+  private runtimeConfig: {
     performance: {
-      startupMode: 'balanced' as 'balanced' | 'fast-first-frame',
+      startupMode: 'balanced' | 'fast-first-frame';
+      startupBufferSeconds: number;
+      manifestFastPath: boolean;
+    };
+    abr: {
+      startupProfile: 'fast' | 'balanced' | 'quality';
+      upgradeAggression: 'low' | 'medium' | 'high';
+      rebufferSafetyBias: 'low' | 'medium' | 'high';
+    };
+  } = {
+    performance: {
+      startupMode: 'balanced',
       startupBufferSeconds: 1.2,
       manifestFastPath: false
     },
     abr: {
-      startupProfile: 'balanced' as 'fast' | 'balanced' | 'quality',
-      upgradeAggression: 'medium' as 'low' | 'medium' | 'high',
-      rebufferSafetyBias: 'medium' as 'low' | 'medium' | 'high'
+      startupProfile: 'balanced',
+      upgradeAggression: 'medium',
+      rebufferSafetyBias: 'medium'
     }
   };
   private lastRebufferDowngradeAt = 0;
@@ -149,7 +160,7 @@ export class DashEngine implements IEngine {
     this.player.updateSettings({
       streaming: {
         buffer: {
-          bufferTimeDefault: manifestFastPath ? 4 : startupMode === 'fast-first-frame' ? 6 : 12
+          bufferTimeDefault: manifestFastPath ? 4 : 12
         },
         trackSwitchMode: {
           audio: 'alwaysReplace',
