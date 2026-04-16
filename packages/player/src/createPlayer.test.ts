@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createPlayer } from './createPlayer';
+import { autoInitFluxPlayers } from './autoInit';
 
 beforeEach(() => {
   document.body.innerHTML = '<div id="player"></div>';
@@ -26,11 +27,28 @@ describe('createPlayer integration', () => {
     });
     expect(player.isDevtoolsVisible?.()).toBe(true);
     expect(Array.isArray(player.getSessionTrace?.())).toBe(true);
+    expect(player.getStartupMetrics?.().playerCreatedAt).toBeTypeOf('number');
 
     player.setDevtoolsVisible?.(false);
     expect(player.isDevtoolsVisible?.()).toBe(false);
 
+    player.printStartupReport?.();
+
     await player.destroy();
     expect(document.querySelector('#player')?.innerHTML).toBe('');
+  });
+
+  test('auto initializes players from data attributes', async () => {
+    document.body.innerHTML = '<div id="host" data-flux-player data-src="https://example.com/video.mp4" data-type="mp4"></div>';
+
+    const instances = autoInitFluxPlayers();
+    expect(instances.length).toBe(1);
+    expect((document.getElementById('host') as HTMLElement).dataset.fluxMounted).toBe('true');
+
+    await vi.waitFor(() => {
+      expect(instances[0].getState().source?.src).toContain('video.mp4');
+    });
+
+    await instances[0].destroy();
   });
 });

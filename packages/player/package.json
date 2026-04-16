@@ -9,13 +9,27 @@
     ".": {
       "types": "./dist/src/index.d.ts",
       "import": "./dist/src/index.js"
+    },
+    "./browser": {
+      "types": "./dist/src/browser.d.ts",
+      "import": "./dist/src/browser.js",
+      "default": "./dist/flux-player.umd.js"
+    },
+    "./styles.css": "./styles.css"
+  },
+  "typesVersions": {
+    "*": {
+      "browser": [
+        "./dist/src/browser.d.ts"
+      ]
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "styles.css"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && ../../node_modules/.bin/vite build -c vite.config.ts && cp styles.css dist/styles.css",
     "dev": "tsc -p tsconfig.json --watch",
     "typecheck": "tsc --noEmit"
   },
