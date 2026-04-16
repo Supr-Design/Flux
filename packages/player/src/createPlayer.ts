@@ -11,11 +11,16 @@ import { KeyboardShortcuts } from '@flux/ui-headless';
 import { applyTheme } from '@flux/theme-engine';
 import { AnalyticsObserver } from '@flux/analytics';
 import { DevToolsOverlay } from '@flux/devtools';
+import { StartupMetricsCollector } from './StartupMetricsCollector';
 
 const mountedTargets = new WeakSet<HTMLElement>();
+const persistedOriginWarmups = new Map<string, HTMLLinkElement[]>();
 
 export function createPlayer(target: string | HTMLElement, config: PlayerConfig): PlayerInstance {
   const core = new CorePlayerController();
+  core.setPerformance(config.performance);
+  core.setAbr(config.abr);
+  const metricsCollector = new StartupMetricsCollector();
 
   const containerEl = typeof target === 'string' ? document.querySelector(target) as HTMLElement : target;
   if (!containerEl) {
@@ -40,6 +45,15 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
   // Mount UI unless headless
   if (!config.ui?.headless) {
     ui = new DefaultUI(core, target, config.ui);
+  } else {
+    // In headless mode, create a bare video element so engines and the benchmark
+    // adapter can find/attach to it, then wire it up to core.
+    const headlessVideo = document.createElement('video');
+    headlessVideo.setAttribute('playsinline', '');
+    headlessVideo.preload = 'auto';
+    headlessVideo.muted = Boolean(config.source?.muted ?? true);
+    containerEl.appendChild(headlessVideo);
+    core.attachVideo(headlessVideo);
   }
 
   if (containerEl) {
@@ -63,7 +77,10 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
     if ((detected === 'hls' || detected === 'auto') && !hlsRegistered) {
       try {
         const mod = await import('@flux/engine-hls');
-        core.registry.register(new mod.HlsEngine());
+        const engine = new mod.HlsEngine();
+        // Pre-warm hls.js before first load to reduce cold-start tail latency.
+        await engine.preload?.();
+        core.registry.register(engine);
         hlsRegistered = true;
       } catch (error) {
         console.warn('Failed to lazy load HLS engine', error);
@@ -72,7 +89,10 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
     if ((detected === 'dash' || detected === 'auto') && !dashRegistered) {
       try {
         const mod = await import('@flux/engine-dash');
-        core.registry.register(new mod.DashEngine());
+        const engine = new mod.DashEngine();
+        // Pre-warm dashjs before first load to reduce cold-start tail latency.
+        await engine.preload?.();
+        core.registry.register(engine);
         dashRegistered = true;
       } catch (error) {
         console.warn('Failed to lazy load DASH engine', error);
@@ -80,14 +100,430 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
     }
   };
 
+  /**
+   * Inject a `<link rel="preload" as="fetch">` for the manifest URL so the browser
+   * starts fetching at high priority before hls.js / dashjs JavaScript even runs.
+   * Only active when manifestFastPath is enabled to avoid wasting bandwidth.
+   */
+  const injectManifestPreload = (src: string): (() => void) => {
+    if (!config.performance?.manifestFastPath) return () => undefined;
+    const link = document.createElement('link');
+    link.rel = 'preload';
+    link.as = 'fetch';
+    link.href = src;
+    link.setAttribute('fetchpriority', 'high');
+    link.crossOrigin = 'anonymous';
+    document.head.appendChild(link);
+    // Return cleanup so the hint can be removed once the real request is in flight.
+    return () => {
+      if (link.parentNode) link.parentNode.removeChild(link);
+    };
+  };
+
+  const warmSourceOrigin = (src: string): (() => void) => {
+    if (!config.performance?.manifestFastPath) return () => undefined;
+
+    const url = new URL(src, window.location.href);
+    const origin = url.origin;
+
+    // Keep origin warmups for the session so subsequent loads can reuse sockets.
+    if (persistedOriginWarmups.has(origin)) {
+      return () => undefined;
+    }
+
+    const created: HTMLLinkElement[] = [];
+
+    const appendLink = (rel: string, href: string) => {
+      const link = document.createElement('link');
+      link.rel = rel;
+      link.href = href;
+      if (rel === 'preconnect') {
+        link.crossOrigin = 'anonymous';
+      }
+      document.head.appendChild(link);
+      created.push(link);
+    };
+
+    appendLink('preconnect', origin);
+    appendLink('dns-prefetch', origin);
+    persistedOriginWarmups.set(origin, created);
+
+    // Intentionally keep warmups mounted to maximize connection/cache reuse.
+    return () => undefined;
+  };
+
   let destroyed = false;
+  let frameObserverCleanup: (() => void) | null = null;
+
+  const isMobileRuntime = () => {
+    const nav = navigator as Navigator & { userAgentData?: { mobile?: boolean } };
+    if (typeof nav.userAgentData?.mobile === 'boolean') {
+      return nav.userAgentData.mobile;
+    }
+    return /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '');
+  };
+
+  const getBufferedAheadSeconds = (video: HTMLVideoElement): number => {
+    const t = video.currentTime;
+    const ranges = video.buffered;
+    for (let i = 0; i < ranges.length; i += 1) {
+      const start = ranges.start(i);
+      const end = ranges.end(i);
+      // Allow slight clock skew around range start.
+      if (t >= start - 0.25 && t <= end + 0.05) {
+        return Math.max(0, end - t);
+      }
+    }
+    return 0;
+  };
+
+  const startupGateThresholdSeconds = () => {
+    const perf = config.performance;
+    let baseThreshold: number;
+    if (typeof perf?.startupBufferSeconds === 'number' && Number.isFinite(perf.startupBufferSeconds)) {
+      baseThreshold = Math.max(0, perf.startupBufferSeconds);
+    } else {
+      const strategy = perf?.startupStrategy
+        ?? (perf?.startupMode === 'fast-first-frame' ? 'aggressive' : 'balanced');
+      const state = core.getState();
+      const mobile = isMobileRuntime();
+      const isLive = Boolean(state.isLive || state.isDvr);
+
+      if (strategy === 'aggressive') {
+        baseThreshold = isLive ? (mobile ? 0.12 : 0.08) : (mobile ? 0.18 : 0.12);
+      } else if (strategy === 'safe') {
+        baseThreshold = isLive ? (mobile ? 0.55 : 0.45) : (mobile ? 0.9 : 0.75);
+      } else {
+        // balanced
+        baseThreshold = isLive ? (mobile ? 0.35 : 0.28) : (mobile ? 0.55 : 0.45);
+      }
+    }
+
+    // Adapt startup threshold by observed network conditions.
+    const nav = navigator as Navigator & {
+      connection?: {
+        effectiveType?: string;
+        downlink?: number;
+        rtt?: number;
+        saveData?: boolean;
+      };
+    };
+    const connection = nav.connection;
+    let multiplier = 1;
+
+    if (connection?.saveData) {
+      multiplier *= 1.2;
+    }
+
+    switch ((connection?.effectiveType || '').toLowerCase()) {
+      case 'slow-2g':
+        multiplier *= 1.7;
+        break;
+      case '2g':
+        multiplier *= 1.45;
+        break;
+      case '3g':
+        multiplier *= 1.2;
+        break;
+      case '4g':
+        multiplier *= 0.9;
+        break;
+      default:
+        break;
+    }
+
+    if (typeof connection?.downlink === 'number' && Number.isFinite(connection.downlink)) {
+      if (connection.downlink >= 12) {
+        multiplier *= 0.82;
+      } else if (connection.downlink >= 6) {
+        multiplier *= 0.9;
+      } else if (connection.downlink <= 1.5) {
+        multiplier *= 1.22;
+      }
+    }
+
+    if (typeof connection?.rtt === 'number' && Number.isFinite(connection.rtt) && connection.rtt > 250) {
+      multiplier *= 1.1;
+    }
+
+    const dynamicThreshold = baseThreshold * multiplier;
+    return Math.max(0.12, Math.min(1.5, dynamicThreshold));
+  };
+
+  const startupGateTimeoutMs = () => {
+    if ((config.performance?.startupBufferSeconds ?? 0) >= 0.5) {
+      return 4500;
+    }
+    const strategy = config.performance?.startupStrategy
+      ?? (config.performance?.startupMode === 'fast-first-frame' ? 'aggressive' : 'balanced');
+    return strategy === 'safe' ? 3500 : strategy === 'aggressive' ? 1200 : 2200;
+  };
+
+  const waitForStartupGate = async (): Promise<void> => {
+    const video = containerEl.querySelector('video') as HTMLVideoElement | null;
+    if (!video) {
+      return;
+    }
+
+    const baseMinAhead = Math.max(0, startupGateThresholdSeconds());
+    const timeoutMs = startupGateTimeoutMs();
+    const started = Date.now();
+
+    const requiredReadyState = HTMLMediaElement.HAVE_FUTURE_DATA;
+    let lastReasonKey = '';
+
+    const gateState = () => {
+      const ahead = getBufferedAheadSeconds(video);
+      const engineReadiness = core.getStartupReadiness();
+      const mediaSourceOpen = engineReadiness?.mediaSourceReadyState === null
+        || engineReadiness?.mediaSourceReadyState === 'open';
+      const sourceBuffersIdle = engineReadiness?.sourceBuffersUpdating !== true;
+      const hasBufferedRange = video.buffered.length > 0;
+      const readyEnough = video.readyState >= requiredReadyState;
+
+      return {
+        ahead,
+        readyEnough,
+        hasBufferedRange,
+        mediaSourceOpen,
+        sourceBuffersIdle,
+        engineReadiness
+      };
+    };
+
+    const adaptiveMinAhead = (state: ReturnType<typeof gateState>, waitedMs: number) => {
+      let minAhead = baseMinAhead;
+
+      // If decode pipeline is already healthy and we have an initial cushion,
+      // relax startup ahead requirement to avoid long cold-start tails.
+      if (video.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA && state.ahead >= 0.25) {
+        minAhead = Math.min(minAhead, Math.max(0.2, baseMinAhead * 0.65));
+      }
+
+      // Tail guard: when startup has already waited a while and MSE is stable,
+      // prefer a safe early start over extending the wait for extra buffer.
+      if (waitedMs > 900 && state.hasBufferedRange && state.sourceBuffersIdle && state.mediaSourceOpen) {
+        minAhead = Math.min(minAhead, 0.28);
+      }
+
+      return minAhead;
+    };
+
+    const gateReasons = (state: ReturnType<typeof gateState>, minAhead: number) => {
+      const reasons: string[] = [];
+      if (!state.hasBufferedRange) reasons.push('no_buffered_range');
+      if (state.ahead < minAhead) reasons.push('insufficient_buffer_ahead');
+      if (!state.readyEnough) reasons.push('ready_state_below_have_future_data');
+      if (!state.mediaSourceOpen) reasons.push('media_source_not_open');
+      if (!state.sourceBuffersIdle) reasons.push('source_buffer_updating');
+      if ((state.engineReadiness?.appendQueueDepth ?? 0) > 0) reasons.push('append_queue_not_empty');
+      if (state.engineReadiness?.appendWaitActive) reasons.push('append_wait_active');
+      return reasons;
+    };
+
+    const emitGatePending = (state: ReturnType<typeof gateState>, waitedMs: number, minAhead: number) => {
+      const reasons = gateReasons(state, minAhead);
+      const reasonKey = reasons.join('|');
+      if (!reasonKey || reasonKey === lastReasonKey) {
+        return;
+      }
+      lastReasonKey = reasonKey;
+      metricsCollector.onTelemetry('startup_gate_pending', Date.now(), {
+        waitedMs,
+        minAhead,
+        baseMinAhead,
+        ahead: state.ahead,
+        readyState: video.readyState,
+        reasons,
+        mediaSourceReadyState: state.engineReadiness?.mediaSourceReadyState ?? null,
+        sourceBuffersUpdating: state.engineReadiness?.sourceBuffersUpdating ?? null,
+        appendQueueDepth: state.engineReadiness?.appendQueueDepth ?? null,
+        appendWaitActive: state.engineReadiness?.appendWaitActive ?? null,
+        appendBackpressureCount: state.engineReadiness?.appendBackpressureCount ?? null
+      });
+    };
+
+    const initial = gateState();
+    if (
+      initial.hasBufferedRange
+      && initial.readyEnough
+      &&
+      initial.ahead >= adaptiveMinAhead(initial, 0)
+      && initial.mediaSourceOpen
+      && initial.sourceBuffersIdle
+    ) {
+      metricsCollector.onTelemetry('startup_gate_ready', Date.now(), {
+        minAhead: adaptiveMinAhead(initial, 0),
+        baseMinAhead,
+        ahead: initial.ahead,
+        readyState: video.readyState,
+        waitedMs: 0
+      });
+      return;
+    }
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      let rafId: number | null = null;
+      let timeoutId: number | null = null;
+
+      const cleanup = () => {
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+        }
+        if (timeoutId !== null) {
+          window.clearTimeout(timeoutId);
+        }
+        for (const eventName of ['progress', 'loadeddata', 'canplay', 'canplaythrough']) {
+          video.removeEventListener(eventName, onGateSignal);
+        }
+      };
+
+      const settle = (eventName: 'startup_gate_ready' | 'startup_gate_timeout', data: Record<string, number>) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        cleanup();
+        metricsCollector.onTelemetry(eventName, Date.now(), data);
+        resolve();
+      };
+
+      const checkGate = () => {
+        if (settled || destroyed) {
+          cleanup();
+          resolve();
+          return;
+        }
+        const elapsed = Date.now() - started;
+        const state = gateState();
+        const minAhead = adaptiveMinAhead(state, elapsed);
+        const { ahead, readyEnough, hasBufferedRange, mediaSourceOpen, sourceBuffersIdle } = state;
+        if (hasBufferedRange && readyEnough && ahead >= minAhead && mediaSourceOpen && sourceBuffersIdle) {
+          settle('startup_gate_ready', {
+            minAhead,
+            baseMinAhead,
+            ahead,
+            readyState: video.readyState,
+            waitedMs: elapsed
+          });
+          return;
+        }
+        emitGatePending(state, elapsed, minAhead);
+        if (elapsed >= timeoutMs) {
+          settle('startup_gate_timeout', {
+            minAhead,
+            baseMinAhead,
+            ahead,
+            readyState: video.readyState,
+            waitedMs: elapsed
+          });
+          return;
+        }
+        rafId = window.requestAnimationFrame(checkGate);
+      };
+
+      const onGateSignal = () => {
+        checkGate();
+      };
+
+      for (const eventName of ['progress', 'loadeddata', 'canplay', 'canplaythrough']) {
+        video.addEventListener(eventName, onGateSignal);
+      }
+      timeoutId = window.setTimeout(checkGate, timeoutMs);
+      checkGate();
+    });
+  };
+
+  const installFirstFrameObserver = () => {
+    frameObserverCleanup?.();
+    frameObserverCleanup = null;
+
+    const wireVideo = (video: HTMLVideoElement) => {
+      if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+        const withCallback = video as HTMLVideoElement & {
+          requestVideoFrameCallback: (cb: () => void) => number;
+          cancelVideoFrameCallback?: (id: number) => void;
+        };
+
+        const callbackId = withCallback.requestVideoFrameCallback(() => {
+          metricsCollector.onFirstFrame();
+        });
+
+        frameObserverCleanup = () => {
+          withCallback.cancelVideoFrameCallback?.(callbackId);
+        };
+        return;
+      }
+
+      const onLoadedData = () => {
+        let rafId: number | null = null;
+        const startedAt = Date.now();
+        const tick = () => {
+          // Count first frame after play starts advancing media time.
+          if (!video.paused && video.currentTime > 0 && video.readyState >= 2) {
+            metricsCollector.onFirstFrame();
+            return;
+          }
+
+          if (Date.now() - startedAt > 15000) {
+            // Give up after timeout; onPlaying fallback in collector still exists.
+            return;
+          }
+
+          rafId = window.requestAnimationFrame(tick);
+        };
+
+        rafId = window.requestAnimationFrame(tick);
+
+        const prevCleanup = frameObserverCleanup;
+        frameObserverCleanup = () => {
+          prevCleanup?.();
+          if (rafId !== null) {
+            window.cancelAnimationFrame(rafId);
+          }
+        };
+      };
+      video.addEventListener('loadeddata', onLoadedData, { once: true });
+      frameObserverCleanup = () => {
+        video.removeEventListener('loadeddata', onLoadedData);
+      };
+    };
+
+    const directVideo = containerEl.querySelector('video');
+    if (directVideo) {
+      wireVideo(directVideo as HTMLVideoElement);
+      return;
+    }
+
+    const observer = new MutationObserver(() => {
+      const nextVideo = containerEl.querySelector('video');
+      if (!nextVideo) return;
+      observer.disconnect();
+      wireVideo(nextVideo as HTMLVideoElement);
+    });
+
+    observer.observe(containerEl, { childList: true, subtree: true });
+    frameObserverCleanup = () => {
+      observer.disconnect();
+    };
+  };
 
   // Auto-load source if provided
   const bootstrapLoad = async () => {
     if (config.source) {
       try {
-        await ensureEngineRegistered(config.source);
-        await core.load(config.source);
+        metricsCollector.resetForNewSource();
+        metricsCollector.onSourceLoadRequested();
+        const removeWarmup = warmSourceOrigin(config.source.src);
+        const removePreload = injectManifestPreload(config.source.src);
+        try {
+          await ensureEngineRegistered(config.source);
+          await core.load(config.source);
+        } finally {
+          removeWarmup();
+          removePreload();
+        }
       } catch (err: any) {
         console.error('Autoload failed', err);
       }
@@ -98,10 +534,22 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
   // Wrap PlayerInstance for API surface
   const instance: PlayerInstance = {
     load: async (source: PlayerSource) => {
-      await ensureEngineRegistered(source);
-      return core.load(source);
+      metricsCollector.resetForNewSource();
+      metricsCollector.onSourceLoadRequested();
+      const removeWarmup = warmSourceOrigin(source.src);
+      const removePreload = injectManifestPreload(source.src);
+      try {
+        await ensureEngineRegistered(source);
+        return await core.load(source);
+      } finally {
+        removeWarmup();
+        removePreload();
+      }
     },
-    play: () => core.play(),
+    play: async () => {
+      await waitForStartupGate();
+      return core.play();
+    },
     pause: () => core.pause(),
     destroy: async () => {
       if (destroyed) {
@@ -112,6 +560,7 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
       if (keyboard) keyboard.destroy();
       if (analyticsObserver) analyticsObserver.destroy();
       if (devtools) devtools.destroy();
+      frameObserverCleanup?.();
       await core.destroy();
       mountedTargets.delete(containerEl);
     },
@@ -127,6 +576,8 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
     setAudioTrack: (trackId: any) => core.setAudioTrack(trackId),
     getState: () => core.getState(),
     getStats: () => core.getStats(),
+    getStartupMetrics: () => metricsCollector.getStartupMetrics(),
+    printStartupReport: () => metricsCollector.printStartupReport(),
     on: (event: string, cb: (...args: any[]) => void) => core.on(event, cb)
   };
 
@@ -139,8 +590,31 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
   };
 
   instance.getSessionTrace = () => {
-    return analyticsObserver?.getSessionTrace() ?? [];
+    const analyticsTrace = analyticsObserver?.getSessionTrace() ?? [];
+    const perfTrace = metricsCollector.getSessionTrace();
+    return [...analyticsTrace, ...perfTrace].sort((a, b) => a.at - b.at);
   };
+
+  core.on('telemetry', (payload: any) => {
+    metricsCollector.onTelemetry(payload?.name || 'telemetry', payload?.at || Date.now(), payload?.data);
+  });
+
+  core.on('waiting', () => {
+    metricsCollector.onWaiting();
+  });
+
+  core.on('play', () => {
+    installFirstFrameObserver();
+    metricsCollector.onPlayCalled();
+  });
+
+  core.on('playing', () => {
+    metricsCollector.onPlaying();
+  });
+
+  core.on('error', (error: any) => {
+    metricsCollector.onError(error);
+  });
 
   return instance;
 }
