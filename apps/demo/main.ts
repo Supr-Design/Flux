@@ -1,4 +1,5 @@
 import { createPlayer } from '@flux/player';
+// @ts-expect-error Side-effect CSS import is resolved by Vite at runtime.
 import '@flux/ui-default/styles/player.css';
 
 const DEMO_SOURCES = {
@@ -82,7 +83,12 @@ const PRESET_MAP: Record<string, string> = {
 const qoeState = {
   startupTimeMs: null as number | null,
   manifestLoadMs: null as number | null,
-  firstFrameMs: null as number | null,
+  /** sourceLoadRequested → firstFrame */
+  sourceLoadToFirstFrameMs: null as number | null,
+  /** playCalled → firstFrame */
+  playToFirstFrameMs: null as number | null,
+  /** manifestReceived → firstFrame */
+  manifestToFirstFrameMs: null as number | null,
   rebufferCount: 0,
   totalRebufferMs: 0,
   bitrate: null as number | null,
@@ -182,13 +188,35 @@ const renderTraceChart = () => {
 };
 
 const renderQoe = () => {
+  const startup = player.getStartupMetrics?.();
+  if (startup) {
+    qoeState.startupTimeMs = startup.startupDurationMs ?? qoeState.startupTimeMs;
+    qoeState.rebufferCount = startup.totalRebufferCount;
+    qoeState.totalRebufferMs = startup.totalRebufferDurationMs;
+
+    if (startup.manifestRequestStartedAt && startup.manifestReceivedAt) {
+      qoeState.manifestLoadMs = startup.manifestReceivedAt - startup.manifestRequestStartedAt;
+    }
+
+    qoeState.sourceLoadToFirstFrameMs = startup.sourceLoadToFirstFrameMs ?? qoeState.sourceLoadToFirstFrameMs;
+    qoeState.playToFirstFrameMs       = startup.playToFirstFrameMs       ?? qoeState.playToFirstFrameMs;
+    qoeState.manifestToFirstFrameMs   = startup.manifestToFirstFrameMs   ?? qoeState.manifestToFirstFrameMs;
+
+    const latestBitrate = startup.bitrateOverTime.at(-1)?.bitrate;
+    if (typeof latestBitrate === 'number' && Number.isFinite(latestBitrate)) {
+      qoeState.bitrate = latestBitrate;
+      bitrateHistory.push(latestBitrate / 1000);
+      if (bitrateHistory.length > 28) bitrateHistory.shift();
+    }
+  }
+
   kpiStartup.innerText = formatMetric(qoeState.startupTimeMs);
   kpiRebuffers.innerText = String(qoeState.rebufferCount);
   kpiBitrate.innerText = formatBitrate(qoeState.bitrate);
   kpiDropped.innerText = String(qoeState.droppedFrames ?? 'n/a');
   traceFootnote.innerText = qoeState.lastError
     ? `Last error: ${qoeState.lastError}`
-    : `Manifest ${formatMetric(qoeState.manifestLoadMs)} • First frame ${formatMetric(qoeState.firstFrameMs)} • Rebuffer ${formatMetric(qoeState.totalRebufferMs)}`;
+    : `Manifest load ${formatMetric(qoeState.manifestLoadMs)} • Load→Frame ${formatMetric(qoeState.sourceLoadToFirstFrameMs)} • Play→Frame ${formatMetric(qoeState.playToFirstFrameMs)} • Manifest→Frame ${formatMetric(qoeState.manifestToFirstFrameMs)} • Rebuffer ${formatMetric(qoeState.totalRebufferMs)}`;
   pulsePanel(traceCard);
   renderTraceChart();
 };
@@ -198,7 +226,9 @@ const analyticsAdapter = (event: string, payload: any) => {
   if (qoe) {
     qoeState.startupTimeMs = qoe.startupTimeMs ?? qoeState.startupTimeMs;
     qoeState.manifestLoadMs = qoe.manifestLoadMs ?? qoeState.manifestLoadMs;
-    qoeState.firstFrameMs = qoe.firstFrameMs ?? qoeState.firstFrameMs;
+    qoeState.sourceLoadToFirstFrameMs = qoe.sourceLoadToFirstFrameMs ?? qoeState.sourceLoadToFirstFrameMs;
+    qoeState.playToFirstFrameMs       = qoe.playToFirstFrameMs       ?? qoeState.playToFirstFrameMs;
+    qoeState.manifestToFirstFrameMs   = qoe.manifestToFirstFrameMs   ?? qoeState.manifestToFirstFrameMs;
     qoeState.rebufferCount = qoe.rebufferCount ?? qoeState.rebufferCount;
     qoeState.totalRebufferMs = qoe.totalRebufferMs ?? qoeState.totalRebufferMs;
     qoeState.bitrate = qoe.bitrate ?? qoeState.bitrate;
@@ -217,8 +247,6 @@ const analyticsAdapter = (event: string, payload: any) => {
   } else {
     pushEvent('info', event);
   }
-
-  renderQoe();
 };
 
 const player = createPlayer('#player', {
@@ -228,6 +256,15 @@ const player = createPlayer('#player', {
     thumbnailVtt: getVttUrl()
   },
   theme: 'dark',
+  performance: {
+    startupMode: 'fast-first-frame',
+    startupBufferSeconds: 1
+  },
+  abr: {
+    startupProfile: 'fast',
+    upgradeAggression: 'medium',
+    rebufferSafetyBias: 'high'
+  },
   analytics: {
     adapter: analyticsAdapter
   },
@@ -285,6 +322,7 @@ const applyPreset = (preset: string) => {
 
 player.on('state:change', () => {
   updateStatus();
+  renderQoe();
 });
 
 player.on('error', (error) => {

@@ -997,11 +997,13 @@
             <button class="framework-pill active" data-framework="react" aria-selected="true">React</button>
             <button class="framework-pill" data-framework="svelte" aria-selected="false">Svelte</button>
             <button class="framework-pill" data-framework="vanilla" aria-selected="false">Vanilla HTML</button>
+            <button class="framework-pill" data-framework="script" aria-selected="false">Script Tag</button>
             <button class="framework-pill" data-framework="hybrid" aria-selected="false">Hybrid</button>
           </div>
 
           <pre class="code-block framework-snippet active" data-framework-snippet="react">import { useEffect } from 'react';
 import { createPlayer } from '@flux/player';
+import '@flux/ui-default/styles/player.css';
 
 export function PlayerView() {
   useEffect(() => {
@@ -1021,6 +1023,7 @@ export function PlayerView() {
           <pre class="code-block framework-snippet" data-framework-snippet="svelte">&lt;script lang="ts"&gt;
   import { onMount } from 'svelte';
   import { createPlayer } from '@flux/player';
+          import '@flux/ui-default/styles/player.css';
 
   let host: HTMLDivElement;
   onMount(() => {
@@ -1037,6 +1040,7 @@ export function PlayerView() {
           <pre class="code-block framework-snippet" data-framework-snippet="vanilla">&lt;div id="player" style="height:420px"&gt;&lt;/div&gt;
 &lt;script type="module"&gt;
   import { createPlayer } from '@flux/player';
+  import '@flux/ui-default/styles/player.css';
 
   const player = createPlayer('#player', {
     source: { src: 'https://example.com/video.mp4' },
@@ -1044,6 +1048,32 @@ export function PlayerView() {
     devtools: true
   });
 &lt;/script&gt;</pre>
+
+          <pre class="code-block framework-snippet" data-framework-snippet="script">&lt;div id="player" style="height:420px"&gt;&lt;/div&gt;
+&lt;script src="/dist/flux-player.umd.js"&gt;&lt;/script&gt;
+&lt;link rel="stylesheet" href="/dist/styles.css" /&gt;
+&lt;script&gt;
+  const player = window.Flux.createPlayer('#player', {
+    source: {
+      src: 'https://example.com/video.m3u8'
+    },
+    performance: {
+      startupMode: 'fast-first-frame'
+    },
+    abr: {
+      startupProfile: 'fast',
+      rebufferSafetyBias: 'high'
+    }
+  });
+&lt;/script&gt;
+
+&lt;!-- Declarative auto-init mode --&gt;
+&lt;div
+  data-flux-player
+  data-src="https://example.com/video.m3u8"
+  data-type="hls"
+  data-theme="dark"
+&gt;&lt;/div&gt;</pre>
 
           <pre class="code-block framework-snippet" data-framework-snippet="hybrid">import { createPlayer } from '@flux/player';
 
@@ -1070,10 +1100,22 @@ await player.load({ src: 'https://example.com/live.mpd' });</pre>
           <p>Flux is developed as a monorepo internally, while consumer integration targets one entry package: <strong>@flux/player</strong>.</p>
           <ul class="doc-list">
             <li><strong>Install target:</strong> <code>@flux/player</code> (single dependency for app teams).</li>
+            <li><strong>Browser bundles:</strong> <code>dist/flux-player.es.js</code>, <code>dist/flux-player.umd.js</code>, and <code>dist/styles.css</code>.</li>
             <li><strong>Release artifacts:</strong> GitHub Action <strong>Release Player Bundle Tarballs</strong> publishes player + internal <code>@flux/*</code> tarballs.</li>
             <li><strong>Local install from release:</strong> <code>npm i ./*.tgz</code></li>
             <li><strong>Internal packages:</strong> treated as implementation details, not required for consumers.</li>
           </ul>
+          <pre class="code-block">&lt;div id="player"&gt;&lt;/div&gt;
+&lt;script src="/dist/flux-player.umd.js"&gt;&lt;/script&gt;
+&lt;link rel="stylesheet" href="/dist/styles.css" /&gt;
+&lt;script&gt;
+  const player = window.Flux.createPlayer('#player', {
+    source: { src: 'https://example.com/video.m3u8' }
+  });
+&lt;/script&gt;
+
+&lt;!-- Optional declarative auto-init --&gt;
+&lt;div data-flux-player data-src="https://example.com/video.m3u8" data-type="hls" data-theme="dark"&gt;&lt;/div&gt;</pre>
         </article>
 
         <article class="doc-card">
