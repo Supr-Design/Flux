@@ -1,5 +1,12 @@
 import { IEngine, PlayerSource, EngineEvents } from '@flux/core';
 
+/**
+ * Module-level bandwidth estimate cache.
+ * Persists across HlsEngine instances so subsequent loads (warm runs) skip
+ * the ABR cold-start probe and begin at a realistic bitrate immediately.
+ */
+let cachedBandwidthEstimate: number | null = null;
+
 export class HlsEngine implements IEngine {
   public readonly id = 'hls';
   public readonly isNative = false;
@@ -12,8 +19,45 @@ export class HlsEngine implements IEngine {
   private mediaRetryCount = 0;
   private readonly maxNetworkRetries = 3;
   private readonly maxMediaRetries = 2;
+  private startupAutoLevelReleaseTimer: number | null = null;
+  private startupAutoLevelCapAppliedAt: number | null = null;
+  private startupAutoLevelCap = -1;
+  private appendQueueDepth = 0;
+  private appendWaitStartedAt: number | null = null;
+  private appendBackpressureCount = 0;
+  private runtimeConfig = {
+    performance: {
+      startupMode: 'balanced' as 'balanced' | 'fast-first-frame',
+      startupBufferSeconds: 1.2,
+      manifestFastPath: false
+    },
+    abr: {
+      startupProfile: 'balanced' as 'fast' | 'balanced' | 'quality',
+      upgradeAggression: 'medium' as 'low' | 'medium' | 'high',
+      rebufferSafetyBias: 'medium' as 'low' | 'medium' | 'high'
+    }
+  };
+  private lastRebufferDowngradeAt = 0;
   private listeners: Map<string, Array<(payload: any) => void>> = new Map();
   private domListeners: Array<{event: string, handler: EventListener}> = [];
+
+  setRuntimeConfig(config: {
+    performance?: { startupMode?: 'balanced' | 'fast-first-frame'; startupBufferSeconds?: number; manifestFastPath?: boolean };
+    abr?: { startupProfile?: 'fast' | 'balanced' | 'quality'; upgradeAggression?: 'low' | 'medium' | 'high'; rebufferSafetyBias?: 'low' | 'medium' | 'high' };
+  }): void {
+    this.runtimeConfig = {
+      performance: {
+        startupMode: config.performance?.startupMode ?? this.runtimeConfig.performance.startupMode,
+        startupBufferSeconds: config.performance?.startupBufferSeconds ?? this.runtimeConfig.performance.startupBufferSeconds,
+        manifestFastPath: config.performance?.manifestFastPath ?? this.runtimeConfig.performance.manifestFastPath
+      },
+      abr: {
+        startupProfile: config.abr?.startupProfile ?? this.runtimeConfig.abr.startupProfile,
+        upgradeAggression: config.abr?.upgradeAggression ?? this.runtimeConfig.abr.upgradeAggression,
+        rebufferSafetyBias: config.abr?.rebufferSafetyBias ?? this.runtimeConfig.abr.rebufferSafetyBias
+      }
+    };
+  }
 
   canPlayType(type: string): boolean {
     return type === 'hls' && typeof window !== 'undefined' && 'MediaSource' in window;
@@ -21,6 +65,11 @@ export class HlsEngine implements IEngine {
 
   canPlaySource(source: string): boolean {
     return source.toLowerCase().includes('.m3u8') && typeof window !== 'undefined' && 'MediaSource' in window;
+  }
+
+  /** Pre-warm: import hls.js before load() is called so the library is JIT-compiled and ready. */
+  async preload(): Promise<void> {
+    await this.ensureCtor();
   }
 
   private async ensureCtor() {
@@ -39,6 +88,27 @@ export class HlsEngine implements IEngine {
     }
   }
 
+  getStartupReadiness() {
+    const mediaSource = this.getMediaSource();
+    const sourceBuffers = this.getSourceBuffers();
+    const updating = sourceBuffers.length > 0
+      ? sourceBuffers.some((buffer) => Boolean((buffer as SourceBuffer).updating))
+      : null;
+
+    return {
+      mediaSourceReadyState: mediaSource?.readyState ?? null,
+      sourceBuffersUpdating: updating,
+      bufferAheadSeconds: this.getBufferedAheadSeconds(),
+      videoReadyState: this.video?.readyState ?? null,
+      appendQueueDepth: this.appendQueueDepth,
+      appendWaitActive: this.appendWaitStartedAt !== null,
+      appendBackpressureCount: this.appendBackpressureCount,
+      // Backward-compatible aliases for legacy consumers.
+      appendQueueBlocked: this.appendWaitStartedAt !== null,
+      appendCollisions: this.appendBackpressureCount
+    };
+  }
+
   private bindDomEvents() {
     if (!this.video) return;
     this.unbindDomEvents();
@@ -46,6 +116,9 @@ export class HlsEngine implements IEngine {
     const forward = (domEvent: string, engineEvent: keyof EngineEvents, extract: (e: Event) => any = () => undefined) => {
       const handler = (e: Event) => {
         const payload = extract(e);
+        if (domEvent === 'waiting') {
+          this.rebufferAwareDowngrade();
+        }
         this.emit(engineEvent, payload);
       };
       this.video!.addEventListener(domEvent, handler);
@@ -100,16 +173,189 @@ export class HlsEngine implements IEngine {
     }
     
     return new Promise((resolve, reject) => {
-      this.hls = new HlsCtor({ enableWorker: true });
+      this.clearStartupUpswitchDelay();
+      this.resetAppendQueueState();
+      let firstFragRequested = false;
+      let firstFragReceived = false;
+      let firstFragBuffered = false;
+      const startupProfile = this.runtimeConfig.abr.startupProfile;
+      const upgradeAggression = this.runtimeConfig.abr.upgradeAggression;
+      const rebufferSafetyBias = this.runtimeConfig.abr.rebufferSafetyBias;
+      const startupMode = this.runtimeConfig.performance.startupMode;
+      const manifestFastPath = this.runtimeConfig.performance.manifestFastPath || startupMode === 'fast-first-frame';
+
+      const safety = rebufferSafetyBias === 'high'
+        ? { abrBandWidthFactor: 0.7, abrBandWidthUpFactor: 0.5 }
+        : rebufferSafetyBias === 'low'
+          ? { abrBandWidthFactor: 0.92, abrBandWidthUpFactor: 0.88 }
+          : { abrBandWidthFactor: 0.82, abrBandWidthUpFactor: 0.7 };
+
+      const ewma = upgradeAggression === 'high'
+        ? { abrEwmaFastLive: 2, abrEwmaSlowLive: 6, abrEwmaFastVoD: 2, abrEwmaSlowVoD: 8 }
+        : upgradeAggression === 'low'
+          ? { abrEwmaFastLive: 5, abrEwmaSlowLive: 12, abrEwmaFastVoD: 5, abrEwmaSlowVoD: 14 }
+          : { abrEwmaFastLive: 3, abrEwmaSlowLive: 9, abrEwmaFastVoD: 3, abrEwmaSlowVoD: 10 };
+
+      const startLevel = startupProfile === 'fast' || startupMode === 'fast-first-frame'
+        ? 0
+        : startupProfile === 'quality'
+          ? -1
+          : 1;
+      this.startupAutoLevelCap = startLevel >= 0 ? startLevel : 0;
+
+      this.hls = new HlsCtor({
+        enableWorker: true,
+        lowLatencyMode: startupMode === 'fast-first-frame',
+        startLevel,
+        maxBufferLength: manifestFastPath ? 8 : 16,
+        maxMaxBufferLength: manifestFastPath ? 12 : 30,
+        // Fast-path: skip expensive text/metadata parsing for startup-focused profiles.
+        enableWebVTT: !manifestFastPath,
+        enableIMSC1: !manifestFastPath,
+        enableCEA708Captions: !manifestFastPath,
+        renderTextTracksNatively: !manifestFastPath,
+        enableDateRangeMetadataCues: !manifestFastPath,
+        enableEmsgMetadataCues: !manifestFastPath,
+        // Startup stability: keep manifest prefetching, but avoid progressive partial appends
+        // that can overlap with SourceBuffer updates and trigger InvalidStateError.
+        startFragPrefetch: manifestFastPath,
+        progressive: false,
+        appendErrorMaxRetry: manifestFastPath ? 8 : 3,
+        // Warm-start ABR: seed the EWMA estimator with the last known bandwidth so the
+        // player doesn't probe from scratch and can pick a good quality immediately.
+        ...(cachedBandwidthEstimate !== null ? { abrEwmaDefaultEstimate: cachedBandwidthEstimate } : {}),
+        ...safety,
+        ...ewma
+      });
+
+      // Optimization: call loadSource() BEFORE attachMedia() so the manifest HTTP request
+      // starts immediately. hls.js queues the source and begins fetching as soon as
+      // attachMedia() fires MEDIA_ATTACHED; the network round-trip runs in parallel with
+      // the MediaSource/video-element initialization instead of serially after it.
+      this.emit('telemetry', { name: 'manifest_request_started', at: Date.now() });
+      this.emit('telemetry', { name: 'manifest_parse_started', at: Date.now() });
+      this.hls.loadSource(source.src);
       this.hls.attachMedia(this.video!);
-      
-      this.hls.on(HlsCtor.Events.MEDIA_ATTACHED, () => {
-        this.hls!.loadSource(source.src);
+      if (startupMode === 'fast-first-frame' || startupProfile === 'fast') {
+        this.hls.autoLevelCapping = this.startupAutoLevelCap;
+      }
+
+      this.hls.on(HlsCtor.Events.MANIFEST_LOADED, () => {
+        this.emit('telemetry', { name: 'manifest_received', at: Date.now() });
+      });
+
+      this.hls.on(HlsCtor.Events.BUFFER_CREATED, (_event: any, data: any) => {
+        this.emit('telemetry', {
+          name: 'append_queue_created',
+          at: Date.now(),
+          data: {
+            tracks: Object.keys(data?.tracks || {}),
+            sourceBuffers: this.getSourceBuffers().length
+          }
+        });
+      });
+
+      this.hls.on(HlsCtor.Events.BUFFER_APPENDING, (_event: any, data: any) => {
+        const updating = this.getSourceBuffers().some((buffer) => buffer.updating);
+        const colliding = updating || this.appendQueueDepth > 0;
+        if (colliding) {
+          this.appendBackpressureCount += 1;
+          if (this.appendWaitStartedAt === null) {
+            this.appendWaitStartedAt = Date.now();
+          }
+          this.emit('telemetry', {
+            name: 'append_queue_backpressure',
+            at: Date.now(),
+            data: {
+              queueDepth: this.appendQueueDepth,
+              updating,
+              backpressureCount: this.appendBackpressureCount,
+              parent: data?.parent,
+              type: data?.type
+            }
+          });
+        }
+        this.appendQueueDepth += 1;
+        this.emit('telemetry', {
+          name: 'append_queue_enqueue',
+          at: Date.now(),
+          data: {
+            queueDepth: this.appendQueueDepth,
+            updating,
+            parent: data?.parent,
+            type: data?.type
+          }
+        });
+      });
+
+      this.hls.on(HlsCtor.Events.BUFFER_APPENDED, (_event: any, data: any) => {
+        this.appendQueueDepth = Math.max(0, this.appendQueueDepth - 1);
+        const payload: Record<string, unknown> = {
+          queueDepth: this.appendQueueDepth,
+          parent: data?.parent,
+          type: data?.type,
+          pending: data?.pending
+        };
+        if (this.appendQueueDepth === 0 && this.appendWaitStartedAt !== null) {
+          payload.waitedMs = Date.now() - this.appendWaitStartedAt;
+          payload.backpressureCount = this.appendBackpressureCount;
+          this.appendWaitStartedAt = null;
+          this.emit('telemetry', {
+            name: 'append_queue_wait_cleared',
+            at: Date.now(),
+            data: payload
+          });
+        } else {
+          this.emit('telemetry', {
+            name: 'append_queue_appended',
+            at: Date.now(),
+            data: payload
+          });
+        }
+
+        this.maybeReleaseStartupQualityCap('append_backpressure_cleared');
       });
       
       this.hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
-        this.syncTracks();
+        this.emit('telemetry', { name: 'manifest_parse_completed', at: Date.now() });
+        // Cache the current bandwidth estimate for the next load (warm-start ABR).
+        const estimate = this.hls?.bandwidthEstimate;
+        if (typeof estimate === 'number' && estimate > 0) {
+          cachedBandwidthEstimate = estimate;
+        }
+        if (manifestFastPath) {
+          // Avoid doing track model mapping work on the critical startup path.
+          queueMicrotask(() => this.syncTracks());
+        } else {
+          this.syncTracks();
+        }
         resolve();
+      });
+
+      this.hls.on(HlsCtor.Events.FRAG_LOADING, () => {
+        if (firstFragRequested) {
+          return;
+        }
+        firstFragRequested = true;
+        this.emit('telemetry', { name: 'first_segment_request_started', at: Date.now() });
+      });
+
+      this.hls.on(HlsCtor.Events.FRAG_LOADED, () => {
+        if (firstFragReceived) {
+          return;
+        }
+        firstFragReceived = true;
+        this.emit('telemetry', { name: 'first_segment_received', at: Date.now() });
+        this.maybeReleaseStartupQualityCap('strong_throughput_frag_loaded');
+      });
+
+      this.hls.on(HlsCtor.Events.FRAG_BUFFERED, () => {
+        if (firstFragBuffered) {
+          return;
+        }
+        firstFragBuffered = true;
+        this.emit('telemetry', { name: 'first_append_completed', at: Date.now() });
+        this.maybeReleaseStartupQualityCap('first_append_buffered');
       });
       
       this.hls.on(HlsCtor.Events.LEVEL_SWITCHED, (_event: any, data: any) => {
@@ -121,6 +367,19 @@ export class HlsEngine implements IEngine {
       this.hls.on(HlsCtor.Events.AUDIO_TRACK_SWITCHED, () => this.syncTracks());
 
       this.hls.on(HlsCtor.Events.ERROR, (_event: any, data: any) => {
+        if (String(data?.details || '') === 'bufferAppendError') {
+          this.emit('telemetry', {
+            name: 'append_queue_error',
+            at: Date.now(),
+            data: {
+              queueDepth: this.appendQueueDepth,
+              updating: this.getSourceBuffers().some((buffer) => buffer.updating),
+              backpressureCount: this.appendBackpressureCount,
+              sourceBufferName: data?.sourceBufferName,
+              errorName: data?.error?.name || data?.err?.name || null
+            }
+          });
+        }
         if (data.fatal) {
           const detail = String(data.details || '').toLowerCase();
           const isManifestOrSegment = detail.includes('manifest') || detail.includes('frag') || detail.includes('segment');
@@ -208,7 +467,41 @@ export class HlsEngine implements IEngine {
     this.emit('trackschange', { qualities, subtitles, audioTracks });
   }
 
+  private rebufferAwareDowngrade() {
+    if (!this.hls) {
+      return;
+    }
+    const now = Date.now();
+    if (now - this.lastRebufferDowngradeAt < 2000) {
+      return;
+    }
+
+    // Don't downgrade during startup buffering — the browser fires 'waiting' on play()
+    // before any segment data has been appended. Allow ABR to find its footing first.
+    if (!this.video || this.video.currentTime < 0.5) {
+      return;
+    }
+
+    const safetyBias = this.runtimeConfig.abr.rebufferSafetyBias;
+    const currentLevel = typeof this.hls.currentLevel === 'number' ? this.hls.currentLevel : -1;
+    const canDowngrade = currentLevel > 0;
+    if (!canDowngrade) {
+      return;
+    }
+
+    const step = safetyBias === 'high' ? 2 : 1;
+    const next = Math.max(0, currentLevel - step);
+    this.hls.nextLevel = next;
+    this.lastRebufferDowngradeAt = now;
+    this.emit('telemetry', {
+      name: 'abr_rebuffer_downgrade',
+      at: now,
+      data: { from: currentLevel, to: next, bias: safetyBias }
+    });
+  }
+
   async play(): Promise<void> {
+    this.armStartupUpswitchDelay();
     await this.video?.play();
   }
 
@@ -218,6 +511,8 @@ export class HlsEngine implements IEngine {
 
   async destroy(): Promise<void> {
     this.unbindDomEvents();
+    this.clearStartupUpswitchDelay();
+    this.resetAppendQueueState();
     if (this.hls) {
       this.hls.destroy();
       this.hls = null;
@@ -299,5 +594,142 @@ export class HlsEngine implements IEngine {
     for (const cb of [...list]) {
       cb(payload as any);
     }
+  }
+
+  private getBufferedAheadSeconds(): number | null {
+    if (!this.video) {
+      return null;
+    }
+    const t = this.video.currentTime;
+    const ranges = this.video.buffered;
+    for (let i = 0; i < ranges.length; i += 1) {
+      const start = ranges.start(i);
+      const end = ranges.end(i);
+      if (t >= start - 0.25 && t <= end + 0.05) {
+        return Math.max(0, end - t);
+      }
+    }
+    return 0;
+  }
+
+  private getMediaSource(): MediaSource | null {
+    const direct = (this.hls as any)?.mediaSource;
+    if (direct?.sourceBuffers) {
+      return direct as MediaSource;
+    }
+
+    const fromBufferController = (this.hls as any)?.bufferController?.mediaSource;
+    if (fromBufferController?.sourceBuffers) {
+      return fromBufferController as MediaSource;
+    }
+
+    return null;
+  }
+
+  private getSourceBuffers(): SourceBuffer[] {
+    const mediaSource = this.getMediaSource();
+    if (mediaSource?.sourceBuffers) {
+      return Array.from(mediaSource.sourceBuffers);
+    }
+
+    const fallback = (this.hls as any)?.bufferController?.sourceBuffer;
+    if (fallback && typeof fallback === 'object') {
+      return Object.values(fallback).filter(Boolean) as SourceBuffer[];
+    }
+
+    return [];
+  }
+
+  private clearStartupUpswitchDelay() {
+    if (this.startupAutoLevelReleaseTimer !== null) {
+      window.clearTimeout(this.startupAutoLevelReleaseTimer);
+      this.startupAutoLevelReleaseTimer = null;
+    }
+    this.startupAutoLevelCapAppliedAt = null;
+  }
+
+  private resetAppendQueueState() {
+    this.appendQueueDepth = 0;
+    this.appendWaitStartedAt = null;
+    this.appendBackpressureCount = 0;
+  }
+
+  private releaseStartupQualityCap(reason: string) {
+    if (!this.hls || this.hls.autoLevelCapping === -1) {
+      return;
+    }
+    const now = Date.now();
+    const heldMs = this.startupAutoLevelCapAppliedAt === null ? null : now - this.startupAutoLevelCapAppliedAt;
+    this.clearStartupUpswitchDelay();
+    this.hls.autoLevelCapping = -1;
+    this.emit('telemetry', {
+      name: 'startup_quality_cap_released',
+      at: now,
+      data: {
+        reason,
+        heldMs
+      }
+    });
+  }
+
+  private maybeReleaseStartupQualityCap(reason: string) {
+    if (!this.hls || this.hls.autoLevelCapping === -1) {
+      return;
+    }
+
+    const heldMs = this.startupAutoLevelCapAppliedAt === null
+      ? 0
+      : Date.now() - this.startupAutoLevelCapAppliedAt;
+
+    // Keep a short minimum hold to protect cold startup stability.
+    if (heldMs < 1200) {
+      return;
+    }
+
+    const estimate = this.hls.bandwidthEstimate;
+    if (typeof estimate !== 'number' || !Number.isFinite(estimate) || estimate <= 0) {
+      return;
+    }
+
+    const levelIndex = typeof this.hls.currentLevel === 'number' && this.hls.currentLevel >= 0
+      ? this.hls.currentLevel
+      : this.startupAutoLevelCap;
+    const levelBitrate = this.hls.levels?.[levelIndex]?.bitrate;
+    const bufferedAhead = this.getBufferedAheadSeconds() ?? 0;
+
+    // Release cap early when throughput is clearly stronger than startup bitrate and
+    // a safe startup cushion has already been appended.
+    const strongRelativeThroughput = typeof levelBitrate === 'number' && estimate >= levelBitrate * 2.5;
+    const strongAbsoluteThroughput = estimate >= 6_000_000;
+    const hasStartupCushion = bufferedAhead >= 1.2;
+
+    if ((strongRelativeThroughput || strongAbsoluteThroughput) && hasStartupCushion) {
+      this.releaseStartupQualityCap(reason);
+    }
+  }
+
+  private armStartupUpswitchDelay() {
+    if (!this.hls) {
+      return;
+    }
+
+    const startupProfile = this.runtimeConfig.abr.startupProfile;
+    const startupMode = this.runtimeConfig.performance.startupMode;
+    if (startupMode !== 'fast-first-frame' && startupProfile !== 'fast') {
+      return;
+    }
+
+    this.clearStartupUpswitchDelay();
+    this.hls.autoLevelCapping = this.startupAutoLevelCap;
+    this.startupAutoLevelCapAppliedAt = Date.now();
+    this.emit('telemetry', {
+      name: 'startup_quality_cap_applied',
+      at: this.startupAutoLevelCapAppliedAt,
+      data: { levelCap: this.startupAutoLevelCap }
+    });
+
+    this.startupAutoLevelReleaseTimer = window.setTimeout(() => {
+      this.releaseStartupQualityCap('timeout');
+    }, 8000);
   }
 }
