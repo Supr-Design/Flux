@@ -10,8 +10,39 @@ export class DashEngine implements IEngine {
   private lastSource: PlayerSource | null = null;
   private retryCount = 0;
   private readonly maxRetries = 2;
+  private runtimeConfig = {
+    performance: {
+      startupMode: 'balanced' as 'balanced' | 'fast-first-frame',
+      startupBufferSeconds: 1.2,
+      manifestFastPath: false
+    },
+    abr: {
+      startupProfile: 'balanced' as 'fast' | 'balanced' | 'quality',
+      upgradeAggression: 'medium' as 'low' | 'medium' | 'high',
+      rebufferSafetyBias: 'medium' as 'low' | 'medium' | 'high'
+    }
+  };
+  private lastRebufferDowngradeAt = 0;
   private listeners: Map<string, Array<(payload: any) => void>> = new Map();
   private domListeners: Array<{event: string, handler: EventListener}> = [];
+
+  setRuntimeConfig(config: {
+    performance?: { startupMode?: 'balanced' | 'fast-first-frame'; startupBufferSeconds?: number; manifestFastPath?: boolean };
+    abr?: { startupProfile?: 'fast' | 'balanced' | 'quality'; upgradeAggression?: 'low' | 'medium' | 'high'; rebufferSafetyBias?: 'low' | 'medium' | 'high' };
+  }): void {
+    this.runtimeConfig = {
+      performance: {
+        startupMode: config.performance?.startupMode ?? this.runtimeConfig.performance.startupMode,
+        startupBufferSeconds: config.performance?.startupBufferSeconds ?? this.runtimeConfig.performance.startupBufferSeconds,
+        manifestFastPath: config.performance?.manifestFastPath ?? this.runtimeConfig.performance.manifestFastPath
+      },
+      abr: {
+        startupProfile: config.abr?.startupProfile ?? this.runtimeConfig.abr.startupProfile,
+        upgradeAggression: config.abr?.upgradeAggression ?? this.runtimeConfig.abr.upgradeAggression,
+        rebufferSafetyBias: config.abr?.rebufferSafetyBias ?? this.runtimeConfig.abr.rebufferSafetyBias
+      }
+    };
+  }
 
   canPlayType(type: string): boolean {
     return type === 'dash';
@@ -19,6 +50,11 @@ export class DashEngine implements IEngine {
 
   canPlaySource(source: string): boolean {
     return source.toLowerCase().includes('.mpd');
+  }
+
+  /** Pre-warm: import dash.js before load() is called so the library is JIT-compiled and ready. */
+  async preload(): Promise<void> {
+    await this.ensureDashJs();
   }
 
   private async ensureDashJs() {
@@ -43,6 +79,9 @@ export class DashEngine implements IEngine {
     const forward = (domEvent: string, engineEvent: keyof EngineEvents, extract: (e: Event) => any = () => undefined) => {
       const handler = (e: Event) => {
         const payload = extract(e);
+        if (domEvent === 'waiting') {
+          this.rebufferAwareDowngrade();
+        }
         this.emit(engineEvent, payload);
       };
       this.video!.addEventListener(domEvent, handler);
@@ -93,10 +132,46 @@ export class DashEngine implements IEngine {
     }
     
     this.player = dashjs.MediaPlayer().create();
+    this.emit('telemetry', { name: 'manifest_parse_started', at: Date.now() });
+
+    const startupProfile = this.runtimeConfig.abr.startupProfile;
+    const startupMode = this.runtimeConfig.performance.startupMode;
+    const manifestFastPath = this.runtimeConfig.performance.manifestFastPath || startupMode === 'fast-first-frame';
+    const upgradeAggression = this.runtimeConfig.abr.upgradeAggression;
+    const rebufferSafetyBias = this.runtimeConfig.abr.rebufferSafetyBias;
+
+    const initialBitrateKbps = startupProfile === 'fast'
+      ? 350
+      : startupProfile === 'quality'
+        ? 1400
+        : 800;
+
     this.player.updateSettings({
       streaming: {
+        buffer: {
+          bufferTimeDefault: manifestFastPath ? 4 : startupMode === 'fast-first-frame' ? 6 : 12
+        },
+        trackSwitchMode: {
+          audio: 'alwaysReplace',
+          video: 'neverReplace'
+        },
+        // Fast-path: cache init segments and enable rapid quality switch without rebuffer.
+        cacheInitSegments: manifestFastPath,
+        fastSwitchEnabled: manifestFastPath,
+        scheduling: {
+          scheduleWhilePaused: false
+        },
+        abr: {
+          autoSwitchBitrate: {
+            video: true
+          },
+          initialBitrate: {
+            video: initialBitrateKbps
+          }
+        },
         text: {
-          defaultEnabled: true
+          // Fast-path: don't fetch/parse text track segments during startup.
+          defaultEnabled: !manifestFastPath
         }
       }
     });
@@ -127,6 +202,8 @@ export class DashEngine implements IEngine {
       const onReady = () => {
         if (resolved) return;
         resolved = true;
+        this.emit('telemetry', { name: 'manifest_parse_completed', at: Date.now() });
+        this.emit('telemetry', { name: 'first_append_completed', at: Date.now() });
         this.syncTracks();
         cleanupReadyHandlers();
         resolve();
@@ -171,8 +248,26 @@ export class DashEngine implements IEngine {
 
       this.player!.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, onReady);
       this.player!.on(dashjs.MediaPlayer.events.PLAYBACK_METADATA_LOADED, onReady);
+
+      const telemetryEventMap: Array<[string, string]> = [
+        ['MANIFEST_LOADING', 'manifest_request_started'],
+        ['MANIFEST_LOADED', 'manifest_received'],
+        ['FRAGMENT_LOADING_STARTED', 'first_segment_request_started'],
+        ['FRAGMENT_LOADING_COMPLETED', 'first_segment_received']
+      ];
+
+      for (const [eventKey, telemetryName] of telemetryEventMap) {
+        const eventName = (dashjs.MediaPlayer.events as Record<string, string | undefined>)[eventKey];
+        if (!eventName) {
+          continue;
+        }
+        this.player!.on(eventName, () => {
+          this.emit('telemetry', { name: telemetryName, at: Date.now() });
+        });
+      }
       this.player!.on(dashjs.MediaPlayer.events.ERROR, onFatalLoadError);
 
+      this.emit('telemetry', { name: 'manifest_request_started', at: Date.now() });
       this.player!.initialize(this.video!, source.src, source.autoplay || false);
     });
   }
@@ -321,6 +416,31 @@ export class DashEngine implements IEngine {
     return `${label}${role}`;
   }
 
+  private getTrackId(_track: any, index: number): string {
+    // Use menu array index as canonical ID so setSubtitle/setAudioTrack can select deterministically.
+    return String(index);
+  }
+
+  private enforceSingleNativeTextTrack(targetIndex: number | null): void {
+    if (!this.video?.textTracks) return;
+
+    const list = this.video.textTracks;
+    for (let i = 0; i < list.length; i += 1) {
+      const track = list[i];
+      if (targetIndex === null) {
+        track.mode = 'disabled';
+        continue;
+      }
+      track.mode = i === targetIndex ? 'showing' : 'disabled';
+    }
+  }
+
+  private matchesTrackId(track: any, index: number, trackId: string): boolean {
+    const byMenuIndex = this.getTrackId(track, index) === trackId;
+    const byTrackIndex = String(track?.index ?? '') === trackId;
+    return byMenuIndex || byTrackIndex;
+  }
+
   private syncTracks() {
     if (!this.player) return;
 
@@ -339,25 +459,75 @@ export class DashEngine implements IEngine {
       };
     });
 
-    const textTracks = this.getTracks('text');
+    const textTracksRaw = this.getTracks('text');
+    const seenSubtitleKeys = new Set<string>();
+    const textTracks = textTracksRaw.filter((t: any, index: number) => {
+      const key = `${String(t?.lang || t?.language || '')}|${String(t?.label || t?.name || '')}|${String(t?.kind || '')}`;
+      if (seenSubtitleKeys.has(key)) {
+        return false;
+      }
+      seenSubtitleKeys.add(key);
+      return true;
+    });
     const currentTextTrack = this.player!.getCurrentTrackFor?.('text');
     const subtitles = textTracks.map((t: any, index: number) => ({
-      id: String(t.id ?? t.index ?? index),
+      id: this.getTrackId(t, index),
       label: this.normalizeTrackLabel(t, 'Subtitle', index),
       language: t.lang || t.language,
-      selected: currentTextTrack ? currentTextTrack === t : t._native?.mode === 'showing'
+      selected: currentTextTrack
+        ? this.getTrackId(currentTextTrack, currentTextTrack?.index ?? -1) === this.getTrackId(t, index)
+        : t._native?.mode === 'showing'
     }));
 
     const rawAudioTracks = this.getTracks('audio');
     const currentAudioTrack = this.player!.getCurrentTrackFor?.('audio');
     const audioTracks = rawAudioTracks.map((t: any, index: number) => ({
-      id: String(t.id ?? t.index ?? index),
+      id: this.getTrackId(t, index),
       label: this.normalizeTrackLabel(t, 'Audio', index),
       language: t.lang || t.language,
-      selected: currentAudioTrack ? currentAudioTrack === t : Boolean(t?.selected)
+      selected: currentAudioTrack
+        ? this.getTrackId(currentAudioTrack, currentAudioTrack?.index ?? -1) === this.getTrackId(t, index)
+        : Boolean(t?.selected)
     }));
 
     this.emit('trackschange', { qualities, subtitles, audioTracks });
+  }
+
+  private rebufferAwareDowngrade() {
+    if (!this.player) {
+      return;
+    }
+    const now = Date.now();
+    if (now - this.lastRebufferDowngradeAt < 2500) {
+      return;
+    }
+
+    // Don't downgrade during startup buffering — 'waiting' fires on play() before any
+    // segment data has been appended. Allow ABR to stabilise after first playback.
+    if (!this.video || this.video.currentTime < 0.5) {
+      return;
+    }
+
+    const currentQuality = (this.player as any).getQualityFor?.('video');
+    if (typeof currentQuality !== 'number' || currentQuality <= 0) {
+      return;
+    }
+
+    const safetyBias = this.runtimeConfig.abr.rebufferSafetyBias;
+    const step = safetyBias === 'high' ? 2 : 1;
+    const next = Math.max(0, currentQuality - step);
+    try {
+      (this.player as any).setQualityFor?.('video', next);
+      this.lastRebufferDowngradeAt = now;
+      this.emit('telemetry', {
+        name: 'abr_rebuffer_downgrade',
+        at: now,
+        data: { from: currentQuality, to: next, bias: safetyBias }
+      });
+      this.syncTracks();
+    } catch {
+      // Ignore downgrade failures and let dash ABR recover automatically.
+    }
   }
 
   async play(): Promise<void> {
@@ -415,23 +585,39 @@ export class DashEngine implements IEngine {
     if (this.player) {
         if (trackId === null) {
             this.player.setTextTrack(-1);
+        this.enforceSingleNativeTextTrack(null);
         } else {
             const tracks = this.player.getTracksFor('text');
-            const targetTrack = tracks.find((t: any) => t.id === trackId || String(t.index) === trackId);
-            if (targetTrack) {
-                this.player.setCurrentTrack(targetTrack);
+            const targetIndex = tracks.findIndex((t: any, index: number) => this.matchesTrackId(t, index, trackId));
+            if (targetIndex >= 0) {
+                if (typeof this.player.enableText === 'function') {
+                  this.player.enableText(true);
+                }
+                this.player.setTextTrack(targetIndex);
+          // Keep only one visible native text track to prevent stacked captions.
+          this.enforceSingleNativeTextTrack(targetIndex);
             }
         }
+        this.syncTracks();
     }
   }
 
   setAudioTrack(trackId: string): void {
     if (this.player) {
         const tracks = this.player.getTracksFor('audio');
-        const targetTrack = tracks.find((t: any) => t.id === trackId || String(t.index) === trackId);
-        if (targetTrack) {
+        const targetIndex = tracks.findIndex((t: any, index: number) => this.matchesTrackId(t, index, trackId));
+        if (targetIndex >= 0) {
+            const targetTrack = tracks[targetIndex];
+            if (typeof this.player.setInitialMediaSettingsFor === 'function') {
+              this.player.setInitialMediaSettingsFor('audio', {
+                lang: targetTrack?.lang,
+                index: targetTrack?.index,
+                role: Array.isArray(targetTrack?.roles) ? targetTrack.roles[0] : undefined
+              });
+            }
             this.player.setCurrentTrack(targetTrack);
         }
+        this.syncTracks();
     }
   }
 
