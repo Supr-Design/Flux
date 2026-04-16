@@ -11,6 +11,7 @@
     { "path": "packages/analytics" },
     { "path": "packages/devtools" },
     { "path": "packages/player" },
-    { "path": "apps/demo" }
+    { "path": "apps/demo" },
+    { "path": "apps/benchmark-dashboard" }
   ]
 }

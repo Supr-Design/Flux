@@ -37,6 +37,78 @@ const player = createPlayer('#player-container', {
 });
 ```
 
+## Fast Startup Configuration
+
+```ts
+const player = createPlayer('#player-container', {
+  source: {
+    src: 'https://example.com/video.m3u8'
+  },
+  performance: {
+    startupMode: 'fast-first-frame'
+  },
+  abr: {
+    startupProfile: 'fast',
+    upgradeAggression: 'medium',
+    rebufferSafetyBias: 'high'
+  }
+});
+```
+
+## Startup Metrics API
+
+```ts
+const startup = player.getStartupMetrics?.();
+const trace = player.getSessionTrace?.();
+player.printStartupReport?.();
+```
+
+## HTML Data Attribute Auto Init
+
+```html
+<div
+  data-flux-player
+  data-src="https://example.com/video.m3u8"
+  data-type="hls"
+  data-theme="dark"
+></div>
+```
+
+Importing Flux in the browser can auto-scan and initialize all `[data-flux-player]` nodes.
+
+You can also trigger this manually:
+
+```ts
+import { autoInitFluxPlayers } from '@flux/player';
+
+autoInitFluxPlayers();
+```
+
+## Browser Global Entry
+
+For script-tag integrations, use the browser entry so Flux is available on `window.Flux`:
+
+```ts
+import { Flux } from '@flux/player/browser';
+
+Flux.createPlayer('#player-container', {
+  source: { src: 'https://example.com/video.m3u8' }
+});
+```
+
+For plain HTML distribution builds, ship the generated player bundle and styles:
+
+```html
+<div id="player"></div>
+<script src="/dist/flux-player.umd.js"></script>
+<link rel="stylesheet" href="/dist/styles.css" />
+<script>
+  const player = window.Flux.createPlayer('#player', {
+    source: { src: 'https://example.com/video.m3u8' }
+  });
+</script>
+```
+
 ## VTT Thumbnail Previews
 
 Pass a `thumbnailVtt` URL on the source to enable image previews that appear when hovering or scrubbing the seek bar.
@@ -113,6 +185,17 @@ npm i ./*.tgz
 npm run test
 npm run test:e2e
 ```
+
+## Benchmark Harness
+
+Flux includes a repeatable benchmark harness for Flux vs Video.js vs Shaka vs native HTML video.
+
+- Dashboard: `npm run dev:benchmark` (open `http://localhost:5180`)
+- Automated run: `npm run benchmark`
+- Scenario scripts: `npm run benchmark:mp4`, `npm run benchmark:hls`, `npm run benchmark:dash`, `npm run benchmark:live`
+- Report generation: `npm run benchmark:report`
+
+Full benchmark architecture, fairness rules, metrics definitions, and caveats are documented in [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Notes
 

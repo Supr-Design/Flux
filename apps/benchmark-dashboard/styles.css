@@ -1,0 +1,150 @@
+:root {
+  color-scheme: dark;
+  --bg: #0e141f;
+  --panel: #182235;
+  --text: #e9f1ff;
+  --muted: #9fb4d8;
+  --line: #2a3a57;
+  --accent: #5bc2ff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: radial-gradient(circle at top, #16243a, #0c111b);
+  color: var(--text);
+}
+
+.wrap {
+  width: min(1200px, 96%);
+  margin: 1.2rem auto 2.4rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.hero {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 1rem 1.2rem;
+}
+
+.hero h1 {
+  margin: 0;
+}
+
+.hero p {
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 1rem;
+}
+
+h2 {
+  margin: 0 0 0.8rem;
+  font-size: 1.1rem;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+}
+
+input,
+select,
+button {
+  font: inherit;
+}
+
+input,
+select {
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #0f1728;
+  color: var(--text);
+  padding: 0.45rem;
+}
+
+.players {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin-top: 0.8rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.8rem;
+  flex-wrap: wrap;
+}
+
+button {
+  border: 1px solid #2f456d;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #2b4f89, #305fba);
+  color: white;
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+}
+
+#status {
+  color: var(--muted);
+}
+
+.runner-host {
+  min-height: 260px;
+  border-radius: 10px;
+  border: 1px dashed #3f5d8f;
+  background: #0f1728;
+  overflow: hidden;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  border: 1px solid var(--line);
+  padding: 0.45rem;
+  text-align: left;
+  font-size: 0.88rem;
+}
+
+pre {
+  max-height: 420px;
+  overflow: auto;
+  background: #0f1728;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.8rem;
+  font-size: 0.75rem;
+}
+
+.win { color: #7fe08f; }
+.tie { color: #ffd47a; }
+.lose { color: #ff8ca4; }
+
+@media (max-width: 900px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}

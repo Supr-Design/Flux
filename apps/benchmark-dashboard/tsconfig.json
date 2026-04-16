@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "../..",
+    "outDir": "./dist",
+    "allowJs": true
+  },
+  "include": ["**/*.ts", "**/*.tsx", "**/*.d.ts", "../../benchmarks/**/*.ts"],
+  "references": [
+    { "path": "../../packages/player" }
+  ]
+}

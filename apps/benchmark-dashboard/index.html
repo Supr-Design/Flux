@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flux Benchmark Dashboard</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <h1>Flux Benchmark Harness</h1>
+      <p>Repeatable startup and playback benchmark comparison for Flux vs Video.js vs Shaka vs native HTML video.</p>
+    </header>
+
+    <section class="panel controls">
+      <h2>Run Configuration</h2>
+      <div class="grid">
+        <label>Scenario
+          <select id="scenario">
+            <option value="mp4-progressive">MP4 progressive</option>
+            <option value="hls-vod">HLS VOD</option>
+            <option value="dash-vod">DASH VOD</option>
+            <option value="hls-live">HLS Live</option>
+            <option value="throttled-network">Throttled Network (HLS VOD)</option>
+            <option value="cpu-pressure">CPU Pressure (HLS VOD)</option>
+          </select>
+        </label>
+
+        <label>Iterations
+          <input id="iterations" type="number" min="1" max="100" value="20" />
+        </label>
+
+        <label>Cache Mode
+          <select id="cacheMode">
+            <option value="cold">cold</option>
+            <option value="warm">warm</option>
+          </select>
+        </label>
+
+        <label>Network Profile
+          <select id="networkProfile">
+            <option value="unthrottled">unthrottled</option>
+            <option value="fast-4g">fast 4g</option>
+            <option value="slow-4g">slow 4g</option>
+            <option value="poor">poor</option>
+          </select>
+        </label>
+
+        <label>Playback Window (ms)
+          <input id="playbackWindow" type="number" min="1000" value="8000" />
+        </label>
+      </div>
+
+      <div class="players">
+        <label><input type="checkbox" value="flux" checked /> Flux</label>
+        <label><input type="checkbox" value="videojs" checked /> Video.js</label>
+        <label><input type="checkbox" value="shaka" checked /> Shaka</label>
+        <label><input type="checkbox" value="native" checked /> Native</label>
+      </div>
+
+      <div class="actions">
+        <button id="runBtn">Run Benchmark</button>
+        <button id="exportBtn">Export JSON</button>
+        <button id="exportReportBtn">Export Comparison Report</button>
+      </div>
+      <p id="status">Idle.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Live Runner Host</h2>
+      <div id="runnerHost" class="runner-host"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Summary</h2>
+      <div id="summary"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Comparison Table</h2>
+      <div id="comparison"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Raw Results</h2>
+      <pre id="raw"></pre>
+    </section>
+  </main>
+  <script type="module" src="/main.ts"></script>
+</body>
+</html>

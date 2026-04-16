@@ -1,0 +1,16 @@
+{
+  "name": "@flux/benchmark-dashboard",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "npx vite --port 5180",
+    "build": "npx vite build",
+    "preview": "npx vite preview --port 5180"
+  },
+  "devDependencies": {
+    "@flux/player": "*",
+    "typescript": "*",
+    "vite": "^8.0.7"
+  }
+}
