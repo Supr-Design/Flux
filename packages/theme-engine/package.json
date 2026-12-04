@@ -1,5 +1,6 @@
 {
   "name": "@flux/theme-engine",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "version": "0.1.0",
   "description": "Player theme and token generation",
   "type": "module",
@@ -15,6 +16,7 @@
     "dist"
   ],
   "scripts": {
+    "prepack": "mkdir -p dist && cp ../../LICENSE dist/LICENSE",
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",
     "typecheck": "tsc --noEmit"

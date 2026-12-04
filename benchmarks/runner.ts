@@ -110,9 +110,8 @@ export const runBenchmarkSuite = async (
         collector.attachVideo(video, () => firstFrameAt);
 
         startupBase.play_called_at = Date.now();
-        await adapter.play();
-
-        firstFrameAt = await collector.waitForFirstFrame(video, 30000);
+        const [frame] = await Promise.all([collector.waitForFirstFrame(video, 30000), adapter.play()]);
+        firstFrameAt = frame;
         startupBase.first_frame_at = firstFrameAt;
         startupBase.startup_completed_at = firstFrameAt;
 
@@ -130,11 +129,11 @@ export const runBenchmarkSuite = async (
         const startup = collector.buildStartup({
           ...startupBase,
           ...fluxStartup,
-          player_created_at: fluxStartup.player_created_at ?? startupBase.player_created_at,
-          source_load_requested_at: fluxStartup.source_load_requested_at ?? startupBase.source_load_requested_at,
-          play_called_at: fluxStartup.play_called_at ?? startupBase.play_called_at,
-          first_frame_at: fluxStartup.first_frame_at ?? startupBase.first_frame_at,
-          startup_completed_at: fluxStartup.startup_completed_at ?? startupBase.startup_completed_at
+          player_created_at: startupBase.player_created_at,
+          source_load_requested_at: startupBase.source_load_requested_at,
+          play_called_at: startupBase.play_called_at,
+          first_frame_at: startupBase.first_frame_at,
+          startup_completed_at: startupBase.startup_completed_at
         });
 
         const finalized = collector.finalize(startup.first_frame_at);

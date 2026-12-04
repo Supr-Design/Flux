@@ -42,13 +42,14 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
   let analyticsObserver: AnalyticsObserver | null = null;
   let devtools: DevToolsOverlay | null = null;
 
+  let headlessVideo: HTMLVideoElement | undefined;
   // Mount UI unless headless
   if (!config.ui?.headless) {
     ui = new DefaultUI(core, target, config.ui);
   } else {
     // In headless mode, create a bare video element so engines and the benchmark
     // adapter can find/attach to it, then wire it up to core.
-    const headlessVideo = document.createElement('video');
+    headlessVideo = document.createElement('video');
     headlessVideo.setAttribute('playsinline', '');
     headlessVideo.preload = 'auto';
     headlessVideo.muted = Boolean(config.source?.muted ?? true);
@@ -275,7 +276,7 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
     const gateState = () => {
       const ahead = getBufferedAheadSeconds(video);
       const engineReadiness = core.getStartupReadiness();
-      const mediaSourceOpen = engineReadiness?.mediaSourceReadyState === null
+      const mediaSourceOpen = !engineReadiness || engineReadiness.mediaSourceReadyState === null
         || engineReadiness?.mediaSourceReadyState === 'open';
       const sourceBuffersIdle = engineReadiness?.sourceBuffersUpdating !== true;
       const hasBufferedRange = video.buffered.length > 0;
@@ -509,43 +510,26 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
     };
   };
 
-  // Auto-load source if provided
-  const bootstrapLoad = async () => {
-    if (config.source) {
-      try {
-        metricsCollector.resetForNewSource();
-        metricsCollector.onSourceLoadRequested();
-        const removeWarmup = warmSourceOrigin(config.source.src);
-        const removePreload = injectManifestPreload(config.source.src);
-        try {
-          await ensureEngineRegistered(config.source);
-          await core.load(config.source);
-        } finally {
-          removeWarmup();
-          removePreload();
-        }
-      } catch (err: any) {
-        console.error('Autoload failed', err);
-      }
+  let request = 0;
+  const load = async (source: PlayerSource) => {
+    if (destroyed) throw new Error('Player has been destroyed');
+    const current = ++request;
+    metricsCollector.resetForNewSource();
+    metricsCollector.onSourceLoadRequested();
+    const removeWarmup = warmSourceOrigin(source.src);
+    const removePreload = injectManifestPreload(source.src);
+    try {
+      await ensureEngineRegistered(source);
+      if (!destroyed && current === request) await core.load(source);
+    } finally {
+      removeWarmup();
+      removePreload();
     }
   };
-  void bootstrapLoad();
+  if (config.source) void load(config.source).catch(error => console.error('Autoload failed', error));
 
-  // Wrap PlayerInstance for API surface
   const instance: PlayerInstance = {
-    load: async (source: PlayerSource) => {
-      metricsCollector.resetForNewSource();
-      metricsCollector.onSourceLoadRequested();
-      const removeWarmup = warmSourceOrigin(source.src);
-      const removePreload = injectManifestPreload(source.src);
-      try {
-        await ensureEngineRegistered(source);
-        return await core.load(source);
-      } finally {
-        removeWarmup();
-        removePreload();
-      }
-    },
+    load,
     play: async () => {
       await waitForStartupGate();
       return core.play();
@@ -562,6 +546,7 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
       if (devtools) devtools.destroy();
       frameObserverCleanup?.();
       await core.destroy();
+      headlessVideo?.remove();
       mountedTargets.delete(containerEl);
     },
     seek: (time: number) => core.seek(time),

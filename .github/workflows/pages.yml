@@ -1,0 +1,56 @@
+name: Deploy playback studio
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - name: Build the studio
+        run: |
+          if ! npm run build --workspace @flux/demo > "$RUNNER_TEMP/flux-build.log" 2>&1; then
+            tail -c 6000 "$RUNNER_TEMP/flux-build.log"
+            exit 1
+          fi
+      - run: npx playwright install --with-deps chromium
+      - name: Verify production playback
+        run: |
+          mkdir -p "$RUNNER_TEMP/flux-preview"
+          ln -s "$PWD/apps/demo/dist" "$RUNNER_TEMP/flux-preview/Flux"
+          python3 -m http.server 5194 --bind 127.0.0.1 --directory "$RUNNER_TEMP/flux-preview" > "$RUNNER_TEMP/server.log" 2>&1 &
+          trap 'kill $!' EXIT
+          curl --retry 8 --retry-connrefused -fsS http://127.0.0.1:5194/Flux/ -o /dev/null
+          FLUX_DEMO_URL=http://127.0.0.1:5194/Flux/ npm run test:e2e -- --reporter=line
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/demo/dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: publish

@@ -1,12 +1,14 @@
 import { createPlayer } from '@flux/player';
+import type { PlayerSource } from '@flux/core';
 import '@flux/ui-default/styles/player.css';
 
+const media = (name: string) => new URL('media/' + name, document.baseURI).href;
 const DEMO_SOURCES = {
-  hls: 'https://cdn.bitmovin.com/content/assets/art-of-motion-dash-hls-progressive/m3u8s/f08e80da-bf1d-4e3d-8899-f0f6155f6efa.m3u8',
-  dash: 'https://cdn.bitmovin.com/content/assets/art-of-motion-dash-hls-progressive/mpds/f08e80da-bf1d-4e3d-8899-f0f6155f6efa.mpd',
-  mp4: 'https://cdn.bitmovin.com/content/assets/art-of-motion-dash-hls-progressive/MI201109210084_mpeg-4_hd_high_1080p25_10mbits.mp4',
-  poster: 'https://cdn.bitmovin.com/content/assets/art-of-motion-dash-hls-progressive/poster.jpg',
-  thumbnailVtt: 'https://cdn.bitmovin.com/content/assets/art-of-motion-dash-hls-progressive/thumbnails/f08e80da-bf1d-4e3d-8899-f0f6155f6efa.vtt',
+  hls: media('master.m3u8'),
+  dash: media('afterglow.mpd'),
+  mp4: media('afterglow.mp4'),
+  poster: media('afterglow.jpg'),
+  thumbnailVtt: media('afterglow.vtt'),
 };
 
 const SINTEL_SOURCES = {
@@ -72,6 +74,7 @@ const PRESET_MAP: Record<string, string> = {
   hls: DEMO_SOURCES.hls,
   dash: DEMO_SOURCES.dash,
   mp4: DEMO_SOURCES.mp4,
+  ad: DEMO_SOURCES.mp4,
   av1: AV1_SOURCES.dash,
   live: LIVE_SOURCES.cmafDash,
   custom: '',
@@ -164,8 +167,9 @@ const pushEvent = (type: 'info' | 'warn' | 'error', message: string) => {
       <span class="event-tag">${type}</span>
       <span class="event-time">${timestamp()}</span>
     </div>
-    <div class="event-message">${message}</div>
+    <div class="event-message"></div>
   `;
+  item.querySelector('.event-message')!.textContent = message;
   eventLog.prepend(item);
   while (eventLog.childElementCount > 40) {
     eventLog.removeChild(eventLog.lastElementChild as ChildNode);
@@ -296,25 +300,43 @@ const updateStatus = () => {
   pulsePanel(statusCard);
 };
 
+let latestLoad = 0;
 const loadSource = (src: string, preset: string | null = null) => {
   sourceInput.value = src;
   if (preset) presetSelect.value = preset;
-  const sourcePayload: { src: string; poster?: string; thumbnailVtt?: string } = { src, thumbnailVtt: getVttUrl() };
+  const sourcePayload: PlayerSource = { src, thumbnailVtt: getVttUrl() };
+  const local = Object.values(DEMO_SOURCES).includes(src);
+  const license = (document.querySelector('#licenseUrl') as HTMLInputElement).value.trim();
+  if (presetSelect.value === 'custom' && license) {
+    const system = (document.querySelector('#system') as HTMLSelectElement).value;
+    sourcePayload.type = 'dash';
+    sourcePayload.drm = { [system]: { serverURL: license } };
+  }
+  if (presetSelect.value === 'ad') sourcePayload.preroll = { src: media('preroll.mp4') };
+  document.getElementById('filmTitle')!.textContent = local ? 'Afterglow' : 'Stream preview';
+  document.getElementById('filmMeta')!.textContent = local ? 'Motion study · 540p' : presetSelect.selectedOptions[0].text;
+  const activeButton: Record<string, string> = { hls: 'heroLoadHls', dash: 'heroLoadDash', mp4: 'heroLoadMp4', ad: 'heroLoadAd', live: 'heroLoadLive' };
+  document.querySelectorAll('.scene').forEach(button => button.setAttribute('aria-pressed', String(button.id === activeButton[presetSelect.value])));
+
   if (src === DEMO_SOURCES.hls || src === DEMO_SOURCES.dash || src === DEMO_SOURCES.mp4) {
     sourcePayload.poster = DEMO_SOURCES.poster;
   } else if (src === SINTEL_SOURCES.hls || src === SINTEL_SOURCES.dash) {
     sourcePayload.poster = SINTEL_SOURCES.poster;
   }
+  const revision = ++latestLoad;
+  const host = document.getElementById('player')!;
+  host.inert = true;
   player.load(sourcePayload).then(() => {
     pushEvent('info', `source loaded • ${src}`);
   }).catch((err) => {
     pushEvent('error', `load failed • ${String(err?.message || err)}`);
     console.error(err);
-  });
+  }).finally(() => { if (revision === latestLoad) host.inert = false; });
 };
 
 const applyPreset = (preset: string) => {
   const src = PRESET_MAP[preset] || DEMO_SOURCES.hls;
+  vttInput.value = Object.values(DEMO_SOURCES).includes(src) ? DEMO_SOURCES.thumbnailVtt : '';
   loadSource(src, preset);
   pulsePanel(controlCard);
 };
@@ -337,7 +359,10 @@ pushEvent('info', 'demo initialized');
 
 // Controls
 document.getElementById('loadBtn')?.addEventListener('click', () => {
-  loadSource(sourceInput.value);
+  const src = sourceInput.value.trim();
+  if (!src) { sourceInput.focus(); return; }
+  if (src !== PRESET_MAP[presetSelect.value]) presetSelect.value = 'custom';
+  loadSource(src);
 });
 
 document.getElementById('heroLoadHls')?.addEventListener('click', () => {
@@ -348,6 +373,9 @@ document.getElementById('heroLoadDash')?.addEventListener('click', () => {
   applyPreset('dash');
 });
 
+document.getElementById('heroLoadMp4')?.addEventListener('click', () => applyPreset('mp4'));
+document.getElementById('heroLoadAd')?.addEventListener('click', () => applyPreset('ad'));
+
 document.getElementById('heroLoadLive')?.addEventListener('click', () => {
   applyPreset('live');
 });
@@ -356,6 +384,7 @@ presetSelect.addEventListener('change', () => {
   const preset = presetSelect.value;
   const src = preset === 'custom' ? '' : (PRESET_MAP[preset] || DEMO_SOURCES.hls);
   sourceInput.value = src;
+  vttInput.value = Object.values(DEMO_SOURCES).includes(src) ? DEMO_SOURCES.thumbnailVtt : '';
   pushEvent('info', `preset selected • ${preset.toUpperCase()}`);
 });
 

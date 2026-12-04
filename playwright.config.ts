@@ -7,7 +7,8 @@ export default defineConfig({
   workers: 1,
   reporter: 'html',
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: process.env.FLUX_DEMO_URL || 'http://localhost:5173',
+    launchOptions: { executablePath: process.env.FLUX_CHROMIUM },
     trace: 'on-first-retry',
   },
   projects: [
@@ -16,7 +17,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
   ],
-  webServer: {
+  webServer: process.env.FLUX_DEMO_URL ? undefined : {
     command: 'npm run dev',
     url: 'http://localhost:5173',
     reuseExistingServer: true,

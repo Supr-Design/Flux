@@ -52,3 +52,24 @@ describe('createPlayer integration', () => {
     await instances[0].destroy();
   });
 });
+
+test('headless destroy removes its video before remount', async () => {
+  const config = { source: { src: 'film.mp4' }, ui: { headless: true } };
+  const first = createPlayer('#player', config);
+  await first.destroy();
+  const second = createPlayer('#player', config);
+  expect(document.querySelectorAll('#player video')).toHaveLength(1);
+  await second.destroy();
+});
+
+test('a DRM configuration is rejected for native content and excluded from events', async () => {
+  const player = createPlayer('#player', { source: { src: 'film.mp4' }, ui: { headless: true } });
+  const loading = vi.fn();
+  player.on('source_loading', loading);
+  await expect(player.load({
+    src: 'protected.mp4',
+    drm: { 'com.widevine.alpha': { serverURL: 'https://license.example.test', httpRequestHeaders: { Authorization: 'test-token' } } }
+  })).rejects.toThrow('requires DASH');
+  expect(loading.mock.calls.at(-1)?.[0]).not.toHaveProperty('drm');
+  await player.destroy();
+});

@@ -14,6 +14,8 @@ export class HlsEngine implements IEngine {
   private video: HTMLVideoElement | null = null;
   private hls: any | null = null;
   private HlsCtor: any | null = null;
+  private loadVersion = 0;
+  private cancelPendingLoad?: () => void;
   private lastSource: PlayerSource | null = null;
   private networkRetryCount = 0;
   private mediaRetryCount = 0;
@@ -159,11 +161,13 @@ export class HlsEngine implements IEngine {
   async load(source: PlayerSource): Promise<void> {
     if (!this.video) throw new Error("Video element not attached");
     this.video.poster = source.poster || '';
+    const version = ++this.loadVersion;
     this.lastSource = source;
     this.networkRetryCount = 0;
     this.mediaRetryCount = 0;
 
     const HlsCtor = await this.ensureCtor();
+    if (version !== this.loadVersion) return;
     if (!HlsCtor?.isSupported?.()) {
       throw new Error('HLS is not supported in this runtime');
     }
@@ -173,6 +177,7 @@ export class HlsEngine implements IEngine {
     }
     
     return new Promise((resolve, reject) => {
+      this.cancelPendingLoad = () => reject(new DOMException('Load superseded', 'AbortError'));
       this.clearStartupUpswitchDelay();
       this.resetAppendQueueState();
       let firstFragRequested = false;
@@ -329,6 +334,7 @@ export class HlsEngine implements IEngine {
         } else {
           this.syncTracks();
         }
+        this.cancelPendingLoad = undefined;
         resolve();
       });
 
@@ -510,6 +516,9 @@ export class HlsEngine implements IEngine {
   }
 
   async destroy(): Promise<void> {
+    ++this.loadVersion;
+    this.cancelPendingLoad?.();
+    this.cancelPendingLoad = undefined;
     this.unbindDomEvents();
     this.clearStartupUpswitchDelay();
     this.resetAppendQueueState();

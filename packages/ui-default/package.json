@@ -1,5 +1,6 @@
 {
   "name": "@flux/ui-default",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "version": "0.1.0",
   "description": "Default UI implementation",
   "type": "module",
@@ -17,6 +18,7 @@
     "src/styles/player.css"
   ],
   "scripts": {
+    "prepack": "mkdir -p dist && cp ../../LICENSE dist/LICENSE",
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",
     "typecheck": "tsc --noEmit"

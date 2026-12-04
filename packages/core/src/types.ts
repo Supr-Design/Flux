@@ -1,6 +1,13 @@
 export type SourceType = 'auto' | 'mp4' | 'webm' | 'hls' | 'dash';
 
 export interface PlayerSource {
+  /** DASH EME license endpoints. Supply short-lived client credentials at runtime. */
+  drm?: Partial<Record<'com.widevine.alpha' | 'com.microsoft.playready', {
+    serverURL: string;
+    httpRequestHeaders?: Record<string, string>;
+  }>>;
+  /** Direct media URL for one client-side pre-roll per source load. */
+  preroll?: { src: string };
   src: string;
   type?: SourceType;
   mimeType?: string;

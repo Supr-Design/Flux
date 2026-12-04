@@ -2,7 +2,31 @@
 
 Modular web video player platform with native, HLS, and DASH playback engines, default UI, headless controls, theming, analytics hooks, and developer tooling.
 
-> "One line to start, unlimited depth when needed."
+[Try the playback studio](https://supr-design.github.io/Flux/). The bundled 10-second Afterglow animation is available in HLS, DASH, and progressive MP4. The advertising demo plays a three-second house creative before the film.
+
+## Licensing
+
+Flux is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Its permitted uses are free. Commercial uses outside that grant require a separate paid agreement from the rights holder. [Request commercial terms from the repository maintainer](https://github.com/Supr-Design/Flux/issues/new?title=Commercial%20licensing%20inquiry). Third-party components retain their respective licenses.
+
+## Protected streams and advertising
+
+For a protected DASH stream, pass a Widevine or PlayReady license endpoint on the source. The viewer needs HTTPS, a compatible browser and device, and authorization from the license provider. Configure CORS on the manifest, media, and license endpoints. Supply short-lived client authorization at runtime if your provider requires it.
+
+```ts
+await player.load({
+  type: 'dash',
+  src: manifestUrl,
+  drm: { 'com.widevine.alpha': { serverURL: licenseUrl } }
+});
+```
+
+To play a direct-sold video ad once before a source, pass a browser-playable creative URL. Flux resumes content when the creative ends or fails and emits `ad:ended` or `ad:failed`. This integration covers direct media pre-rolls. VAST, VMAP, ad-server tracking, and FairPlay are future integrations.
+
+```ts
+await player.load({ src: movieUrl, preroll: { src: creativeUrl } });
+await player.play();
+```
+
 
 ## Features
 

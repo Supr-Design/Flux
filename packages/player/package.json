@@ -1,5 +1,6 @@
 {
   "name": "@flux/player",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "version": "0.1.0",
   "description": "Main easy-to-use player API",
   "type": "module",
@@ -29,6 +30,7 @@
     "styles.css"
   ],
   "scripts": {
+    "prepack": "mkdir -p dist && cp ../../LICENSE dist/LICENSE",
     "build": "tsc -p tsconfig.json && ../../node_modules/.bin/vite build -c vite.config.ts && cp styles.css dist/styles.css",
     "dev": "tsc -p tsconfig.json --watch",
     "typecheck": "tsc --noEmit"

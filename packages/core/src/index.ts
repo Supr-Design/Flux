@@ -13,6 +13,7 @@ import {
   AbrConfig,
   StartupReadinessSnapshot
 } from './types';
+import { playPreroll } from './Preroll';
 import { PlayerState } from './PlayerState';
 import { EventBus } from './EventBus';
 import { EngineRegistry } from './EngineRegistry';
@@ -55,6 +56,17 @@ export class CorePlayerController implements PlayerPublicCore {
   private currentEngine: IEngine | null = null;
   private currentVideoElement: HTMLVideoElement | null = null;
   private cleans: Array<() => void> = [];
+  private generation = 0;
+  private adSource?: string;
+  private adController?: AbortController;
+  private adPlayback?: Promise<void>;
+
+  private cancelAd(): void {
+    this.adController?.abort();
+    this.adPlayback = undefined;
+    this.adController = undefined;
+  }
+
   private pendingSeekTime: number | null = null;
   private performance: Required<PerformanceConfig> = {
     startupMode: 'balanced',
@@ -105,6 +117,9 @@ export class CorePlayerController implements PlayerPublicCore {
   }
 
   async load(source: PlayerSource): Promise<void> {
+    const generation = ++this.generation;
+    this.cancelAd();
+    this.adSource = source.preroll?.src;
     this.bus.emit('startup:mode', { mode: this.performance.startupMode, startupBufferSeconds: this.performance.startupBufferSeconds });
     const detectedType = detectSourceType(source.src, source.mimeType);
     const requestedType = source.type && source.type !== 'auto' ? source.type : detectedType;
@@ -135,13 +150,15 @@ export class CorePlayerController implements PlayerPublicCore {
         thumbnailVtt: source.thumbnailVtt || null
       }
     });
-    this.bus.emit('source_loading', source);
+    const eventSource = { ...source };
+    delete eventSource.drm;
+    this.bus.emit('source_loading', eventSource);
 
     const type = requestedType;
     const engine = this.registry.findEngineForSource(type, source.src);
 
-    if (!engine) {
-      const error = { code: 'NO_ENGINE', message: 'No engine found for source', engine: 'core', recoverable: false };
+    if (!engine || (source.drm && engine.id !== 'dash')) {
+      const error = { code: 'NO_ENGINE', message: source.drm ? 'Configured DRM requires DASH playback' : 'No engine found for source', engine: 'core', recoverable: false };
       this.state.update({ error, status: 'error' });
       this.bus.emit('error', error);
       throw new Error(error.message);
@@ -150,6 +167,7 @@ export class CorePlayerController implements PlayerPublicCore {
     // Unload prev completely regardless of type
     if (this.currentEngine) {
       await this.currentEngine.destroy();
+      if (generation !== this.generation) return;
       this.unbindEngine();
     }
 
@@ -160,6 +178,7 @@ export class CorePlayerController implements PlayerPublicCore {
     });
     this.pendingSeekTime = null;
     if (this.currentVideoElement) {
+      if (source.muted !== undefined) this.currentVideoElement.muted = source.muted;
       this.currentEngine.attach(this.currentVideoElement);
     }
     
@@ -168,13 +187,15 @@ export class CorePlayerController implements PlayerPublicCore {
 
     try {
       await this.currentEngine.load(source);
-      this.bus.emit('source_loaded', source);
+      if (generation !== this.generation) return;
+      this.bus.emit('source_loaded', eventSource);
       const state = this.getState();
       this.state.update({ status: state.paused ? 'paused' : 'playing' });
       if (source.autoplay) {
         this.play().catch(e => console.warn('Autoplay failed', e));
       }
     } catch (err: any) {
+      if (generation !== this.generation) return;
       const errorStr = err?.message || 'Unknown loading error';
       const error = { code: 'LOAD_ERROR', message: errorStr, engine: engine.id, recoverable: false };
       this.state.update({ error, status: 'error', buffering: false });
@@ -257,18 +278,42 @@ export class CorePlayerController implements PlayerPublicCore {
   async play(): Promise<void> {
     if (!this.currentEngine) throw new Error("No engine loaded");
     this.bus.emit('playback_requested');
-    await this.currentEngine.play();
+    if (this.adPlayback) return this.adPlayback;
+    if (this.adSource && this.currentVideoElement) {
+      const src = this.adSource;
+      this.adSource = undefined;
+      const controller = new AbortController();
+      this.adController = controller;
+      this.adPlayback = playPreroll(this.currentVideoElement, src, controller.signal).then(async result => {
+        if (controller.signal.aborted) return;
+        this.bus.emit('ad:' + result);
+        await this.playContent();
+      }).finally(() => {
+        if (this.adController === controller) this.cancelAd();
+      });
+      return this.adPlayback;
+    }
+    return this.playContent();
+  }
+
+  private async playContent(): Promise<void> {
+    const generation = this.generation;
+    await this.currentEngine?.play();
+    if (generation !== this.generation) return;
     this.state.update({ paused: false, ended: false, status: 'playing' });
     this.bus.emit('playback_started');
   }
 
   pause(): void {
+    this.cancelAd();
     this.currentEngine?.pause();
     const state = this.getState();
     this.state.update({ paused: true, status: state.ended ? 'ended' : 'paused' });
   }
 
   async destroy(): Promise<void> {
+    ++this.generation;
+    this.cancelAd();
     this.unbindEngine();
     if (this.currentEngine) {
       await this.currentEngine.destroy();

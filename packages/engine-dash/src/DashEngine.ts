@@ -7,6 +7,8 @@ export class DashEngine implements IEngine {
   private video: HTMLVideoElement | null = null;
   private player: any | null = null;
   private dashjs: any | null = null;
+  private loadVersion = 0;
+  private cancelPendingLoad?: () => void;
   private lastSource: PlayerSource | null = null;
   private retryCount = 0;
   private readonly maxRetries = 2;
@@ -133,10 +135,12 @@ export class DashEngine implements IEngine {
   async load(source: PlayerSource): Promise<void> {
     if (!this.video) throw new Error("Video element not attached");
     this.video.poster = source.poster || '';
+    const version = ++this.loadVersion;
     this.lastSource = source;
     this.retryCount = 0;
 
     const dashjs = await this.ensureDashJs();
+    if (version !== this.loadVersion) return;
     
     if (this.player) {
       this.player.destroy();
@@ -148,8 +152,7 @@ export class DashEngine implements IEngine {
     const startupProfile = this.runtimeConfig.abr.startupProfile;
     const startupMode = this.runtimeConfig.performance.startupMode;
     const manifestFastPath = this.runtimeConfig.performance.manifestFastPath || startupMode === 'fast-first-frame';
-    const upgradeAggression = this.runtimeConfig.abr.upgradeAggression;
-    const rebufferSafetyBias = this.runtimeConfig.abr.rebufferSafetyBias;
+    if (source.drm) this.player.setProtectionData(source.drm);
 
     const initialBitrateKbps = startupProfile === 'fast'
       ? 350
@@ -160,6 +163,7 @@ export class DashEngine implements IEngine {
     this.player.updateSettings({
       streaming: {
         buffer: {
+          fastSwitchEnabled: manifestFastPath,
           bufferTimeDefault: manifestFastPath ? 4 : 12
         },
         trackSwitchMode: {
@@ -168,9 +172,8 @@ export class DashEngine implements IEngine {
         },
         // Fast-path: cache init segments and enable rapid quality switch without rebuffer.
         cacheInitSegments: manifestFastPath,
-        fastSwitchEnabled: manifestFastPath,
         scheduling: {
-          scheduleWhilePaused: false
+          scheduleWhilePaused: true
         },
         abr: {
           autoSwitchBitrate: {
@@ -202,6 +205,7 @@ export class DashEngine implements IEngine {
     });
 
     await new Promise<void>((resolve, reject) => {
+      this.cancelPendingLoad = () => reject(new DOMException('Load superseded', 'AbortError'));
       let resolved = false;
       const cleanupReadyHandlers = () => {
         if (!this.player) return;
@@ -217,6 +221,7 @@ export class DashEngine implements IEngine {
         this.emit('telemetry', { name: 'first_append_completed', at: Date.now() });
         this.syncTracks();
         cleanupReadyHandlers();
+        this.cancelPendingLoad = undefined;
         resolve();
       };
 
@@ -279,7 +284,7 @@ export class DashEngine implements IEngine {
       this.player!.on(dashjs.MediaPlayer.events.ERROR, onFatalLoadError);
 
       this.emit('telemetry', { name: 'manifest_request_started', at: Date.now() });
-      this.player!.initialize(this.video!, source.src, source.autoplay || false);
+      this.player!.initialize(this.video!, source.src, false);
     });
   }
 
@@ -355,7 +360,7 @@ export class DashEngine implements IEngine {
     }
 
     if (isDecode) {
-      const currentQuality = (this.player as any).getQualityFor?.('video');
+      const currentQuality = this.currentQualityIndex();
       if (typeof currentQuality === 'number' && currentQuality > 0) {
         this.player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: false } } } });
         this.player.setRepresentationForTypeByIndex?.('video', currentQuality - 1);
@@ -371,6 +376,11 @@ export class DashEngine implements IEngine {
         return;
       }
     }
+  }
+
+  private currentQualityIndex(): number {
+    const id = this.player?.getCurrentRepresentationForType('video')?.id;
+    return this.getQualityLadder().findIndex(rep => rep.id === id);
   }
 
   private getQualityLadder(): any[] {
@@ -466,13 +476,13 @@ export class DashEngine implements IEngine {
         width: b.width,
         height: b.height,
         selected: !(this.player!.getSettings().streaming?.abr?.autoSwitchBitrate?.video) && 
-                  (this.player as any).getQualityFor('video') === qualityIndex
+                  this.currentQualityIndex() === qualityIndex
       };
     });
 
     const textTracksRaw = this.getTracks('text');
     const seenSubtitleKeys = new Set<string>();
-    const textTracks = textTracksRaw.filter((t: any, index: number) => {
+    const textTracks = textTracksRaw.filter((t: any) => {
       const key = `${String(t?.lang || t?.language || '')}|${String(t?.label || t?.name || '')}|${String(t?.kind || '')}`;
       if (seenSubtitleKeys.has(key)) {
         return false;
@@ -519,7 +529,7 @@ export class DashEngine implements IEngine {
       return;
     }
 
-    const currentQuality = (this.player as any).getQualityFor?.('video');
+    const currentQuality = this.currentQualityIndex();
     if (typeof currentQuality !== 'number' || currentQuality <= 0) {
       return;
     }
@@ -528,7 +538,7 @@ export class DashEngine implements IEngine {
     const step = safetyBias === 'high' ? 2 : 1;
     const next = Math.max(0, currentQuality - step);
     try {
-      (this.player as any).setQualityFor?.('video', next);
+      this.player.setRepresentationForTypeByIndex('video', next);
       this.lastRebufferDowngradeAt = now;
       this.emit('telemetry', {
         name: 'abr_rebuffer_downgrade',
@@ -550,6 +560,9 @@ export class DashEngine implements IEngine {
   }
 
   async destroy(): Promise<void> {
+    ++this.loadVersion;
+    this.cancelPendingLoad?.();
+    this.cancelPendingLoad = undefined;
     this.unbindDomEvents();
     if (this.player) {
       this.player.destroy();

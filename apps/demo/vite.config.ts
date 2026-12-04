@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
@@ -5,6 +6,15 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  plugins: [{
+    name: 'flux-distribution-licenses',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'LICENSE.txt', source: readFileSync(new URL('../../LICENSE', import.meta.url), 'utf8') });
+      this.emitFile({ type: 'asset', fileName: 'Apache-2.0.txt', source: readFileSync(new URL('../../licenses/Apache-2.0.txt', import.meta.url), 'utf8') });
+    }
+  }],
+  base: './',
+  build: { license: { fileName: "third-party-licenses.txt" } },
   resolve: {
     alias: {
       '@flux/core': path.resolve(__dirname, '../../packages/core/src'),

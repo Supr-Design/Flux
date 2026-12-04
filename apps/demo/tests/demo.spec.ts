@@ -1,66 +1,48 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Video Player Demo', () => {
-  test('loads player and UI renders', async ({ page }) => {
-    await page.goto('/');
-    
-    // Check main title
-    await expect(page.locator('h1')).toHaveText('Flux Video Player');
-    
-    // Check player wrapper exists
-    const playerWrapper = page.locator('.flux-player-wrapper');
-    await expect(playerWrapper).toBeVisible();
-    
-    // Check UI elements
-    await expect(page.locator('.flux-player-big-play')).toBeVisible();
-    await expect(page.locator('.flux-player-timeline')).toBeVisible();
+test.beforeEach(async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByRole('heading', { name: 'Playback studio.' })).toBeVisible();
+});
+
+for (const name of ['HLS streaming', 'MPEG-DASH', 'Progressive MP4']) {
+  test(name + ' advances the content clock', async ({ page }) => {
+    await page.getByRole('button', { name: new RegExp(name) }).click();
+    const video = page.locator('#player .flux-player-video');
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThan(0);
+    await page.locator('.flux-player-big-play').click();
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
   });
+}
 
-  test('clicking big play starts playback and hides overlay', async ({ page }) => {
-    await page.goto('/');
-    
-    // Wait for HLS load to be somewhat processed, though Playwright is fast
-    // and autoplay or fast-play might interact poorly with headless browsers.
-    // We will just test the state change from the button click.
-    const bigPlay = page.locator('.flux-player-big-play');
-    await expect(bigPlay).toBeVisible();
-    await expect(bigPlay).not.toHaveClass(/flux-hidden/);
-    
-    // Trigger play
-    await bigPlay.click();
-    
-    // Should become hidden
-    await expect(bigPlay).toHaveClass(/flux-hidden/);
-    
-    // Toolbar play button should turn into pause
-    const playBtn = page.locator('.flux-btn-play');
-    // SVG path check or simplest assertion
-    await expect(playBtn).toBeVisible();
-  });
+test('pre-roll finishes before the film starts', async ({ page }) => {
+  await page.getByRole('button', { name: /Pre-roll advertising/ }).click();
+  await expect(page.locator('#statusPlayback')).toHaveText(/paused|ready/);
+  await page.locator('.flux-player-big-play').click();
+  await expect(page.getByLabel('Advertisement')).toBeVisible();
+  await expect(page.getByLabel('Advertisement')).toHaveCount(0, { timeout: 15000 });
+  await expect.poll(() => page.locator('.flux-player-video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
+});
 
-  test('dev tools overlay opens', async ({ page }) => {
-    await page.goto('/');
-    
-    const panel = page.locator('text=Engine:').first();
-    await expect(panel).toBeVisible(); // Since it defaults to true
-    
-    // Verify engine selected is hls automatically for m3u8
-    await expect(panel).toContainText('Engine: hls');
+test('opens developer tools and framework documentation', async ({ page }) => {
+  await page.getByLabel('DevTools overlay').check();
+  await expect(page.locator('.flux-devtools-overlay')).toBeVisible();
+  await page.getByRole('button', { name: 'Documentation' }).click();
+  await page.getByRole('button', { name: 'Svelte' }).click();
+  await expect(page.locator('[data-framework-snippet="svelte"]')).toBeVisible();
+});
 
-    await page.click('#toggleDevtools');
-    await expect(page.locator('.flux-devtools-overlay')).toBeHidden();
+test('a failed creative falls back to content', async ({ page }) => {
+  await page.route('**/media/preroll.mp4', route => route.abort());
+  await page.locator('#heroLoadAd').click();
+  await expect(page.locator('#player')).not.toHaveAttribute('inert');
+  await page.locator('.flux-player-big-play').click();
+  await expect.poll(() => page.locator('.flux-player-video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
+  await expect(page.getByLabel('Advertisement')).toHaveCount(0);
+});
 
-    await page.click('#toggleDevtools');
-    await expect(page.locator('.flux-devtools-overlay')).toBeVisible();
-  });
-
-  test('can load dash stream and check engine swaps', async ({ page }) => {
-    await page.goto('/');
-    
-    await page.click('#loadDash');
-    
-    // The panel should update to Dash
-    const panel = page.locator('text=Engine: dash').first();
-    await expect(panel).toBeVisible();
-  });
+test('the studio fits a phone viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('#heroLoadMp4')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
