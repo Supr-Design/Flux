@@ -2,28 +2,7 @@ import { createPlayer } from '@flux/player';
 import type { PlayerSource } from '@flux/core';
 import '@flux/ui-default/styles/player.css';
 
-const media = (name: string) => new URL('media/' + name, document.baseURI).href;
-const DEMO_SOURCES = {
-  hls: media('master.m3u8'),
-  dash: media('afterglow.mpd'),
-  mp4: media('afterglow.mp4'),
-  poster: media('afterglow.jpg'),
-  thumbnailVtt: media('afterglow.vtt'),
-};
-
-const SINTEL_SOURCES = {
-  hls: 'https://cdn.bitmovin.com/content/assets/sintel/hls/playlist.m3u8',
-  dash: 'https://cdn.bitmovin.com/content/assets/sintel/sintel.mpd',
-  poster: 'https://cdn.bitmovin.com/content/assets/sintel/poster.png',
-};
-
-const LIVE_SOURCES = {
-  cmafDash: 'https://cmafref.akamaized.net/cmaf/live-ull/2006350/akambr/out.mpd'
-};
-
-const AV1_SOURCES = {
-  dash: 'https://storage.googleapis.com/bitmovin-demos/av1/stream.mpd'
-};
+import { examples } from './films';
 
 const sourceInput = document.getElementById('sourceUrl') as HTMLInputElement;
 const presetSelect = document.getElementById('presetSelect') as HTMLSelectElement;
@@ -59,30 +38,47 @@ const statusCard = document.getElementById('statusCard') as HTMLElement;
 const logCard = document.getElementById('logCard') as HTMLElement;
 const traceCard = document.getElementById('traceCard') as HTMLElement;
 
-// Pre-fill inputs with default assets
-sourceInput.value = DEMO_SOURCES.hls;
-vttInput.value = DEMO_SOURCES.thumbnailVtt;
-presetSelect.value = 'hls';
-speedSelect.value = '1';
+const buttons = document.querySelector<HTMLElement>('#examples')!;
+const demoTitle = document.querySelector<HTMLElement>('#demoTitle')!;
+const guide = document.querySelector<HTMLElement>('#demoGuide')!;
+const signal = document.querySelector<HTMLOutputElement>('#sessionSignal')!;
+const quality = document.querySelector<HTMLSelectElement>('#qualityChoice')!;
+const audio = document.querySelector<HTMLSelectElement>('#audioChoice')!;
+const captions = document.querySelector<HTMLSelectElement>('#captionChoice')!;
+let active = 'hls';
 
-const getVttUrl = (): string | undefined => {
-  const val = vttInput.value.trim();
-  return val.length > 0 ? val : undefined;
-};
+for (const [id, example] of Object.entries(examples)) {
+  presetSelect.add(new Option(example.label, id));
+  const button = document.createElement('button');
+  button.className = 'scene';
+  button.dataset.example = id;
+  button.id = 'heroLoad' + id[0].toUpperCase() + id.slice(1);
+  button.setAttribute('aria-pressed', String(id === active));
+  const title = document.createElement('span');
+  title.textContent = example.label;
+  const detail = document.createElement('small');
+  detail.textContent = example.detail;
+  button.append(title, detail);
+  button.addEventListener('click', () => applyPreset(id));
+  buttons.append(button);
+}
+presetSelect.add(new Option('Custom stream', 'custom'));
+guide.textContent = examples.hls.guide;
+sourceInput.value = examples.hls.source.src;
+vttInput.value = examples.hls.source.thumbnailVtt || '';
 
-const PRESET_MAP: Record<string, string> = {
-  hls: DEMO_SOURCES.hls,
-  dash: DEMO_SOURCES.dash,
-  mp4: DEMO_SOURCES.mp4,
-  ad: DEMO_SOURCES.mp4,
-  av1: AV1_SOURCES.dash,
-  live: LIVE_SOURCES.cmafDash,
-  custom: '',
-  'sintel-hls': SINTEL_SOURCES.hls,
-  'sintel-dash': SINTEL_SOURCES.dash,
-};
+function choices(select: HTMLSelectElement, options: [string, string][], value: string) {
+  if (!options.length) options = [['', 'Unavailable for this stream']];
+  const signature = JSON.stringify(options);
+  if (select.dataset.options !== signature) {
+    select.replaceChildren(...options.map(([id, label]) => new Option(label, id)));
+    select.dataset.options = signature;
+  }
+  select.disabled = options.length === 1 && options[0][0] === '';
+  if (options.some(([id]) => id === value)) select.value = value;
+}
 
-const qoeState = {
+const freshQoe = () => ({
   startupTimeMs: null as number | null,
   manifestLoadMs: null as number | null,
   /** sourceLoadRequested → firstFrame */
@@ -96,7 +92,8 @@ const qoeState = {
   bitrate: null as number | null,
   droppedFrames: null as number | null,
   lastError: null as string | null
-};
+});
+const qoeState = freshQoe();
 
 const bitrateHistory: number[] = [];
 
@@ -253,11 +250,7 @@ const analyticsAdapter = (event: string, payload: any) => {
 };
 
 const player = createPlayer('#player', {
-  source: {
-    src: DEMO_SOURCES.hls,
-    poster: DEMO_SOURCES.poster,
-    thumbnailVtt: getVttUrl()
-  },
+  source: examples.hls.source,
   theme: 'dark',
   performance: {
     startupMode: 'fast-first-frame',
@@ -279,14 +272,24 @@ player.setDevtoolsVisible?.(devtoolsVisible);
 
 const updateStatus = () => {
   const state = player.getState();
+  if (document.getElementById('player')!.hidden) {
+    for (const control of [quality, audio, captions]) choices(control, [], '');
+    document.getElementById('picture')!.textContent = 'Unavailable';
+    return;
+  }
+  choices(quality, state.availableQualities.length ? [['auto', 'Auto'], ...state.availableQualities.map(q => [String(q.id), q.height ? q.height + 'p' : q.label] as [string, string])] : [], String(state.selectedQuality));
+  choices(audio, state.availableAudioTracks.map(t => [t.id, t.label]), state.availableAudioTracks.find(t => t.selected)?.id ?? state.selectedAudioTrack);
+  choices(captions, state.availableSubtitles.length ? [['off', 'Off'], ...state.availableSubtitles.map(t => [t.id, t.label] as [string, string])] : [], state.selectedSubtitle ?? 'off');
+  const video = document.querySelector<HTMLVideoElement>('.flux-player-video');
+  const picture = document.querySelector<HTMLOutputElement>('#picture')!;
+  picture.value = video?.videoHeight ? video.videoWidth + ' × ' + video.videoHeight : 'Waiting for frames';
+  if (state.source?.src === examples[active]?.source.src && examples[active]?.source.drm && video?.mediaKeys && !video.paused && video.currentTime > 0) signal.value = 'MediaKeys attached · Encrypted film playing';
   stateDump.innerText = JSON.stringify(state, null, 2);
 
   statusPlayback.className = `status-pill state-${state.status}`;
   statusPlayback.innerText = state.status;
 
-  const durationText = state.isLive || !Number.isFinite(state.duration)
-    ? 'live'
-    : formatTime(state.duration);
+  const durationText = state.isLive ? 'live' : Number.isFinite(state.duration) ? formatTime(state.duration) : '—';
   statusTime.innerText = `${formatTime(state.currentTime)} / ${durationText}`;
   statusQuality.innerText = String(state.selectedQuality ?? 'auto');
 
@@ -301,45 +304,58 @@ const updateStatus = () => {
 };
 
 let latestLoad = 0;
-const loadSource = (src: string, preset: string | null = null) => {
-  sourceInput.value = src;
-  if (preset) presetSelect.value = preset;
-  const sourcePayload: PlayerSource = { src, thumbnailVtt: getVttUrl() };
-  const local = Object.values(DEMO_SOURCES).includes(src);
-  const license = (document.querySelector('#licenseUrl') as HTMLInputElement).value.trim();
-  if (presetSelect.value === 'custom' && license) {
-    const system = (document.querySelector('#system') as HTMLSelectElement).value;
-    sourcePayload.type = 'dash';
-    sourcePayload.drm = { [system]: { serverURL: license } };
-  }
-  if (presetSelect.value === 'ad') sourcePayload.preroll = { src: media('preroll.mp4') };
-  document.getElementById('filmTitle')!.textContent = local ? 'Afterglow' : 'Stream preview';
-  document.getElementById('filmMeta')!.textContent = local ? 'Motion study · 540p' : presetSelect.selectedOptions[0].text;
-  const activeButton: Record<string, string> = { hls: 'heroLoadHls', dash: 'heroLoadDash', mp4: 'heroLoadMp4', ad: 'heroLoadAd', live: 'heroLoadLive' };
-  document.querySelectorAll('.scene').forEach(button => button.setAttribute('aria-pressed', String(button.id === activeButton[presetSelect.value])));
-
-  if (src === DEMO_SOURCES.hls || src === DEMO_SOURCES.dash || src === DEMO_SOURCES.mp4) {
-    sourcePayload.poster = DEMO_SOURCES.poster;
-  } else if (src === SINTEL_SOURCES.hls || src === SINTEL_SOURCES.dash) {
-    sourcePayload.poster = SINTEL_SOURCES.poster;
-  }
+async function loadSource(source: PlayerSource, id: string) {
   const revision = ++latestLoad;
+  active = id;
+  presetSelect.value = id;
+  sourceInput.value = source.src;
+  vttInput.value = source.thumbnailVtt || '';
+  const example = examples[id];
+  demoTitle.textContent = example?.label || 'Custom stream';
+  guide.textContent = example?.guide || 'Inspect the tracks and playback events exposed by your stream.';
+  document.getElementById('filmTitle')!.textContent = source.title || 'Stream preview';
+  document.getElementById('filmMeta')!.textContent = example?.detail || 'Custom source';
+  buttons.querySelectorAll<HTMLElement>('button').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.example === id)));
   const host = document.getElementById('player')!;
+  signal.value = 'Loading stream…';
+  bitrateHistory.length = 0;
+  Object.assign(qoeState, freshQoe());
   host.inert = true;
-  player.load(sourcePayload).then(() => {
-    pushEvent('info', `source loaded • ${src}`);
-  }).catch((err) => {
-    pushEvent('error', `load failed • ${String(err?.message || err)}`);
-    console.error(err);
-  }).finally(() => { if (revision === latestLoad) host.inert = false; });
-};
-
-const applyPreset = (preset: string) => {
-  const src = PRESET_MAP[preset] || DEMO_SOURCES.hls;
-  vttInput.value = Object.values(DEMO_SOURCES).includes(src) ? DEMO_SOURCES.thumbnailVtt : '';
-  loadSource(src, preset);
-  pulsePanel(controlCard);
-};
+  host.hidden = false;
+  try {
+    if (id === 'widevine' || id === 'playready') {
+      player.pause();
+      const system = id === 'widevine' ? 'com.widevine.alpha' : 'com.microsoft.playready';
+      try {
+        await navigator.requestMediaKeySystemAccess(system, [{
+          initDataTypes: ['cenc'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }]
+        }]);
+      } catch {
+        if (revision !== latestLoad) return;
+        host.hidden = true;
+        updateStatus();
+        signal.value = example.label + ' is unavailable in this browser. Select Encrypted DASH for the ClearKey demo.';
+        return;
+      }
+    }
+    if (revision !== latestLoad) return;
+    await player.load(source);
+    if (revision === latestLoad) signal.value = 'Ready to play';
+  } catch (error) {
+    if (revision === latestLoad) signal.value = 'Playback unavailable · ' + String(error);
+  } finally {
+    if (revision === latestLoad) host.inert = false;
+  }
+}
+function applyPreset(id: string) {
+  void loadSource(examples[id].source, id);
+}
+quality.onchange = () => player.setQuality(quality.value === 'auto' ? 'auto' : Number(quality.value));
+audio.onchange = () => player.setAudioTrack(audio.value);
+captions.onchange = () => player.setSubtitle(captions.value === 'off' ? null : captions.value);
+for (const [event, message] of Object.entries({ 'ad:started': 'Advertisement playing', 'ad:ended': 'Ad complete · Resuming film', 'ad:failed': 'Ad unavailable · Resuming film' })) {
+  player.on(event, () => { signal.value = message; pushEvent('info', message); });
+}
 
 player.on('state:change', () => {
   updateStatus();
@@ -347,6 +363,7 @@ player.on('state:change', () => {
 });
 
 player.on('error', (error) => {
+  if (!error.recoverable) signal.value = 'Playback unavailable · ' + error.message;
   pushEvent('error', `${error.code} • ${error.message}`);
 });
 
@@ -361,32 +378,27 @@ pushEvent('info', 'demo initialized');
 document.getElementById('loadBtn')?.addEventListener('click', () => {
   const src = sourceInput.value.trim();
   if (!src) { sourceInput.focus(); return; }
-  if (src !== PRESET_MAP[presetSelect.value]) presetSelect.value = 'custom';
-  loadSource(src);
+  const id = presetSelect.value;
+  const example = examples[id];
+  if (example && src === example.source.src) {
+    void loadSource({ ...example.source, thumbnailVtt: vttInput.value.trim() || undefined }, id);
+    return;
+  }
+  const source: PlayerSource = { src, thumbnailVtt: vttInput.value.trim() || undefined };
+  const serverURL = document.querySelector<HTMLInputElement>('#licenseUrl')!.value.trim();
+  if (serverURL) {
+    const system = document.querySelector<HTMLSelectElement>('#system')!.value;
+    source.type = 'dash';
+    source.drm = { [system]: { serverURL } };
+  }
+  void loadSource(source, 'custom');
 });
-
-document.getElementById('heroLoadHls')?.addEventListener('click', () => {
-  applyPreset('hls');
-});
-
-document.getElementById('heroLoadDash')?.addEventListener('click', () => {
-  applyPreset('dash');
-});
-
-document.getElementById('heroLoadMp4')?.addEventListener('click', () => applyPreset('mp4'));
-document.getElementById('heroLoadAd')?.addEventListener('click', () => applyPreset('ad'));
-
-document.getElementById('heroLoadLive')?.addEventListener('click', () => {
-  applyPreset('live');
-});
-
-presetSelect.addEventListener('change', () => {
-  const preset = presetSelect.value;
-  const src = preset === 'custom' ? '' : (PRESET_MAP[preset] || DEMO_SOURCES.hls);
-  sourceInput.value = src;
-  vttInput.value = Object.values(DEMO_SOURCES).includes(src) ? DEMO_SOURCES.thumbnailVtt : '';
-  pushEvent('info', `preset selected • ${preset.toUpperCase()}`);
-});
+presetSelect.onchange = () => {
+  const source = examples[presetSelect.value]?.source;
+  sourceInput.value = source?.src || '';
+  vttInput.value = source?.thumbnailVtt || '';
+  if (!source) sourceInput.focus();
+};
 
 themeToggle.addEventListener('change', () => {
   player.setTheme(themeToggle.checked ? 'light' : 'dark');
@@ -428,7 +440,7 @@ frameworkPills.forEach((pill) => {
 
 document.addEventListener('DOMContentLoaded', () => {
   document.body.classList.add('page-ready');
-  sourceInput.value = PRESET_MAP[presetSelect.value] || DEMO_SOURCES.hls;
+
   setActiveTab(window.location.hash === '#docs' ? 'docs' : 'showcase');
   setActiveFramework('react');
   devtoolsVisible = devtoolsToggle.checked;

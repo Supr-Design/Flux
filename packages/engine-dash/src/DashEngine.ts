@@ -110,7 +110,7 @@ export class DashEngine implements IEngine {
     forward('canplay', 'ready');
     
     forward('timeupdate', 'timeupdate', () => ({ currentTime: this.video!.currentTime }));
-    forward('durationchange', 'durationchange', () => ({ duration: this.video!.duration }));
+    forward('durationchange', 'durationchange', () => ({ duration: this.video!.duration, isLive: this.player?.isDynamic?.() }));
     forward('volumechange', 'volumechange', () => ({ volume: this.video!.volume, muted: this.video!.muted }));
     forward('ratechange', 'ratechange', () => ({ playbackRate: this.video!.playbackRate }));
     
@@ -195,7 +195,7 @@ export class DashEngine implements IEngine {
     this.player.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, (e: any) => {
       if (e.mediaType === 'video') {
         const isAuto = this.player!.getSettings().streaming?.abr?.autoSwitchBitrate?.video;
-        this.emit('qualitychange', { level: isAuto ? 'auto' : e.newQuality });
+        this.emit('qualitychange', { level: isAuto ? 'auto' : this.currentQualityIndex() });
         this.syncTracks();
       }
     });
@@ -431,7 +431,8 @@ export class DashEngine implements IEngine {
   }
 
   private normalizeTrackLabel(track: any, fallbackPrefix: string, index: number): string {
-    const role = Array.isArray(track?.roles) && track.roles.length > 0 ? ` (${track.roles[0]})` : '';
+    const roleValue = track?.roles?.[0]?.value ?? track?.roles?.[0];
+    const role = typeof roleValue === 'string' ? ' (' + roleValue + ')' : '';
     const language = track?.lang || track?.language || '';
     const label = track?.label || track?.name || language || `${fallbackPrefix} ${index + 1}`;
     return `${label}${role}`;
@@ -457,9 +458,7 @@ export class DashEngine implements IEngine {
   }
 
   private matchesTrackId(track: any, index: number, trackId: string): boolean {
-    const byMenuIndex = this.getTrackId(track, index) === trackId;
-    const byTrackIndex = String(track?.index ?? '') === trackId;
-    return byMenuIndex || byTrackIndex;
+    return this.getTrackId(track, index) === trackId;
   }
 
   private syncTracks() {
@@ -491,12 +490,12 @@ export class DashEngine implements IEngine {
       return true;
     });
     const currentTextTrack = this.player!.getCurrentTrackFor?.('text');
-    const subtitles = textTracks.map((t: any, index: number) => ({
-      id: this.getTrackId(t, index),
-      label: this.normalizeTrackLabel(t, 'Subtitle', index),
+    const subtitles = textTracks.map((t: any) => ({
+      id: String(textTracksRaw.indexOf(t)),
+      label: this.normalizeTrackLabel(t, 'Subtitle', textTracksRaw.indexOf(t)),
       language: t.lang || t.language,
       selected: currentTextTrack
-        ? this.getTrackId(currentTextTrack, currentTextTrack?.index ?? -1) === this.getTrackId(t, index)
+        ? currentTextTrack.index === t.index
         : t._native?.mode === 'showing'
     }));
 
@@ -507,7 +506,7 @@ export class DashEngine implements IEngine {
       label: this.normalizeTrackLabel(t, 'Audio', index),
       language: t.lang || t.language,
       selected: currentAudioTrack
-        ? this.getTrackId(currentAudioTrack, currentAudioTrack?.index ?? -1) === this.getTrackId(t, index)
+        ? currentAudioTrack.index === t.index
         : Boolean(t?.selected)
     }));
 

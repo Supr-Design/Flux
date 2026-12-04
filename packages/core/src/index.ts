@@ -58,6 +58,7 @@ export class CorePlayerController implements PlayerPublicCore {
   private cleans: Array<() => void> = [];
   private generation = 0;
   private adSource?: string;
+  private pendingMidrolls: { at: number; src: string }[] = [];
   private adController?: AbortController;
   private adPlayback?: Promise<void>;
 
@@ -120,6 +121,7 @@ export class CorePlayerController implements PlayerPublicCore {
     const generation = ++this.generation;
     this.cancelAd();
     this.adSource = source.preroll?.src;
+    this.pendingMidrolls = (source.midrolls || []).filter(ad => Number.isFinite(ad.at) && ad.at > 0 && ad.src).sort((a, b) => a.at - b.at);
     this.bus.emit('startup:mode', { mode: this.performance.startupMode, startupBufferSeconds: this.performance.startupBufferSeconds });
     const detectedType = detectSourceType(source.src, source.mimeType);
     const requestedType = source.type && source.type !== 'auto' ? source.type : detectedType;
@@ -142,6 +144,7 @@ export class CorePlayerController implements PlayerPublicCore {
       status: 'loading',
       source: {
         src: source.src,
+        adBreakTimes: [...(this.adSource ? [0] : []), ...this.pendingMidrolls.map(ad => ad.at)],
         requestedType,
         detectedType,
         mimeType: source.mimeType || null,
@@ -231,8 +234,19 @@ export class CorePlayerController implements PlayerPublicCore {
           this.pendingSeekTime = null;
         }
       }),
-      engine.on('timeupdate', ({ currentTime }) => this.state.update({ currentTime })),
-      engine.on('durationchange', ({ duration }) => this.state.update({ duration, isLive: duration === Infinity, isDvr: Number.isFinite(duration) && duration > 0 })),
+      engine.on('timeupdate', ({ currentTime }) => {
+        this.state.update({ currentTime });
+        const next = this.pendingMidrolls[0];
+        if (next && currentTime >= next.at && !this.currentVideoElement?.paused && !this.adPlayback) {
+          this.pendingMidrolls.shift();
+          this.adSource = next.src;
+          engine.pause();
+          void this.play().catch(error => this.bus.emit('error', { code: 'AD_RESUME_FAILED', message: String(error), engine: engine.id }));
+        }
+      }),
+      engine.on('durationchange', ({ duration, isLive = duration === Infinity }) => {
+        this.state.update({ duration, isLive, isDvr: isLive && !!this.currentVideoElement?.seekable.length });
+      }),
       engine.on('volumechange', ({ volume, muted }) => this.state.update({ volume, muted })),
       engine.on('ratechange', ({ playbackRate }) => this.state.update({ playbackRate })),
       engine.on('progress', ({ buffered }) => this.state.update({ buffered })),
@@ -282,6 +296,7 @@ export class CorePlayerController implements PlayerPublicCore {
     if (this.adSource && this.currentVideoElement) {
       const src = this.adSource;
       this.adSource = undefined;
+      this.bus.emit('ad:started');
       const controller = new AbortController();
       this.adController = controller;
       this.adPlayback = playPreroll(this.currentVideoElement, src, controller.signal).then(async result => {

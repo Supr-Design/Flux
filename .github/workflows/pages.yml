@@ -33,9 +33,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Verify production playback
         run: |
-          mkdir -p "$RUNNER_TEMP/flux-preview"
-          ln -s "$PWD/apps/demo/dist" "$RUNNER_TEMP/flux-preview/Flux"
-          python3 -m http.server 5194 --bind 127.0.0.1 --directory "$RUNNER_TEMP/flux-preview" > "$RUNNER_TEMP/server.log" 2>&1 &
+          (cd apps/demo && exec ../../node_modules/.bin/vite preview --base=/Flux/ --host 127.0.0.1 --port 5194 --strictPort) > "$RUNNER_TEMP/server.log" 2>&1 &
           trap 'kill $!' EXIT
           curl --retry 8 --retry-connrefused -fsS http://127.0.0.1:5194/Flux/ -o /dev/null
           FLUX_DEMO_URL=http://127.0.0.1:5194/Flux/ npm run test:e2e -- --reporter=line

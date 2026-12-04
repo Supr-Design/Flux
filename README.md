@@ -2,13 +2,15 @@
 
 Modular web video player platform with native, HLS, and DASH playback engines, default UI, headless controls, theming, analytics hooks, and developer tooling.
 
-[Try the playback studio](https://supr-design.github.io/Flux/). The bundled 10-second Afterglow animation is available in HLS, DASH, and progressive MP4. The advertising demo plays a three-second house creative before the film.
+[Try the playback studio](https://supr-design.github.io/Flux/). Explore the Blender Foundation’s Sintel and Big Buck Bunny trailers. The studio includes three HLS/DASH renditions, alternate audio, two descriptive caption tracks, seek thumbnails, native MP4/WebM, marked video ads and encrypted playback. [Media credits](apps/demo/public/films/credits.txt).
 
 ## Licensing
 
 Flux is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Its permitted uses are free. Commercial uses outside that grant require a separate paid agreement from the rights holder. [Request commercial terms from the repository maintainer](https://github.com/Supr-Design/Flux/issues/new?title=Commercial%20licensing%20inquiry). Third-party components retain their respective licenses.
 
 ## Protected streams and advertising
+
+The studio includes a CENC-encrypted DASH sample with a public ClearKey test key. Separate Widevine and PlayReady examples use external license services.
 
 For a protected DASH stream, pass a Widevine or PlayReady license endpoint on the source. The viewer needs HTTPS, a compatible browser and device, and authorization from the license provider. Configure CORS on the manifest, media, and license endpoints. Supply short-lived client authorization at runtime if your provider requires it.
 
@@ -20,7 +22,7 @@ await player.load({
 });
 ```
 
-To play a direct-sold video ad once before a source, pass a browser-playable creative URL. Flux resumes content when the creative ends or fails and emits `ad:ended` or `ad:failed`. This integration covers direct media pre-rolls. VAST, VMAP, ad-server tracking, and FairPlay are future integrations.
+To play a direct-sold video ad once before a source, pass a browser-playable creative URL. Flux resumes content when the creative ends or fails and emits `ad:ended` or `ad:failed`. Set `midrolls: [{ at: 12, src: creativeUrl }]` for a timed break. The timeline marks scheduled breaks and the player resumes the film after each creative. VAST, VMAP, ad-server tracking, and FairPlay are future integrations.
 
 ```ts
 await player.load({ src: movieUrl, preroll: { src: creativeUrl } });

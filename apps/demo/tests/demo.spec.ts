@@ -5,7 +5,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Playback studio.' })).toBeVisible();
 });
 
-for (const name of ['HLS streaming', 'MPEG-DASH', 'Progressive MP4']) {
+for (const name of ['HLS streaming', 'MPEG-DASH', 'Progressive MP4', 'Progressive WebM', 'AV1 in MP4']) {
   test(name + ' advances the content clock', async ({ page }) => {
     await page.getByRole('button', { name: new RegExp(name) }).click();
     const video = page.locator('#player .flux-player-video');
@@ -33,7 +33,7 @@ test('opens developer tools and framework documentation', async ({ page }) => {
 });
 
 test('a failed creative falls back to content', async ({ page }) => {
-  await page.route('**/media/preroll.mp4', route => route.abort());
+  await page.route('**/films/bunny/preroll.mp4', route => route.abort());
   await page.locator('#heroLoadAd').click();
   await expect(page.locator('#player')).not.toHaveAttribute('inert');
   await page.locator('.flux-player-big-play').click();
@@ -45,4 +45,59 @@ test('the studio fits a phone viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('#heroLoadMp4')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('switches actual HLS renditions, soundtrack and timed captions', async ({ page }) => {
+  const video = page.locator('.flux-player-video');
+  await expect(page.locator('#qualityChoice option')).toHaveCount(4);
+  await page.locator('.flux-player-big-play').click();
+  await page.locator('#qualityChoice').selectOption({ label: '240p' });
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).videoHeight)).toBe(240);
+  await page.locator('#qualityChoice').selectOption({ label: '480p' });
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).videoHeight), { timeout: 12000 }).toBe(480);
+  const mono = page.waitForResponse(r => r.url().endsWith('/Mono.mp4') && r.ok());
+  await page.locator('#audioChoice').selectOption({ label: 'Mono' });
+  await mono;
+  await page.locator('#captionChoice').selectOption({ label: 'English' });
+  await expect(page.locator('.flux-player-subtitle-text').first()).toBeVisible({ timeout: 9000 });
+  await page.locator('#captionChoice').selectOption({ label: 'Español' });
+  await expect(page.locator('.flux-player-subtitles')).toHaveText(/viajera|Fundación|joven|sombra|dragones|dragón|dunas|película/i);
+  await page.locator('#captionChoice').selectOption('off');
+  await expect(page.locator('.flux-player-subtitles')).toBeEmpty();
+});
+
+test('seek previews show different frames', async ({ page }) => {
+  const timeline = page.getByRole('slider', { name: 'Seek timeline' });
+  const image = page.locator('.flux-player-thumbnail-image');
+  await expect.poll(() => page.locator('.flux-player-video').evaluate(el => (el as HTMLVideoElement).duration)).toBeGreaterThan(40);
+  await timeline.hover({ position: { x: 8, y: 1 } });
+  await expect(image).toBeVisible();
+  const first = await image.evaluate(el => el.style.objectPosition);
+  await timeline.hover({ position: { x: 150, y: 1 } });
+  await expect.poll(() => image.evaluate(el => el.style.objectPosition)).not.toEqual(first);
+});
+
+test('encrypted DASH decodes with a browser MediaKeys session', async ({ page }) => {
+  await page.getByRole('button', { name: /Encrypted DASH/ }).click();
+  await expect(page.locator('#player')).not.toHaveAttribute('inert', { timeout: 15000 });
+  await page.locator('.flux-player-big-play').click();
+  await expect.poll(() => page.locator('.flux-player-video').evaluate(el => {
+    const v = el as HTMLVideoElement;
+    return !!v.mediaKeys && v.currentTime > 0.3 && v.getVideoPlaybackQuality().totalVideoFrames > 0;
+  }), { timeout: 15000 }).toBeTruthy();
+});
+
+test('the second ad marker triggers a real break and resumes the film', async ({ page }) => {
+  await page.locator('#heroLoadAd').click();
+  await expect(page.locator('.flux-ad-marker')).toHaveCount(2);
+  await page.locator('.flux-player-big-play').click();
+  const ad = page.getByLabel('Advertisement', { exact: true });
+  await expect(ad).toBeVisible();
+  await expect(ad).toHaveCount(0, { timeout: 10000 });
+  const video = page.locator('.flux-player-video');
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
+  await video.evaluate(el => { (el as HTMLVideoElement).currentTime = 12.1; });
+  await expect(ad).toBeVisible();
+  await expect(ad).toHaveCount(0, { timeout: 10000 });
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(12.4);
 });

@@ -410,3 +410,81 @@ footer a {
     margin-bottom: 0;
   }
 }
+.workbench {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 30px;
+  margin: 24px 0;
+  border-block: 1px solid var(--line);
+  padding: 22px 0;
+}
+.workbench p {
+  color: var(--muted);
+  line-height: 1.5;
+  margin: 6px 0;
+}
+.selectors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.selectors label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.selectors select,
+.selectors output {
+  display: block;
+  margin-top: 4px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 7px;
+  background: white;
+  font: inherit;
+}
+.library .scene {
+  padding-block: 9px;
+}
+#sessionSignal {
+  font-size: 13px;
+  color: #50613d;
+}
+footer p {
+  line-height: 1.6;
+}
+@media (max-width: 800px) {
+  .workbench {
+    grid-template-columns: 1fr;
+  }
+  .library #examples {
+    display: grid;
+    grid-column: 1/-1;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.demonstration {
+  min-width: 0;
+}
+.demonstration .workbench {
+  grid-template-columns: 1fr;
+  margin: 18px 0 0;
+  gap: 14px;
+}
+.selectors {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.selectors > * {
+  min-width: 0;
+}
+.library .scene {
+  padding-block: 7px;
+}
+.library small {
+  margin-top: 1px;
+}
+@media (max-width: 640px) {
+  .selectors {
+    grid-template-columns: 1fr 1fr;
+  }
+}

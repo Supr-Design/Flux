@@ -34,6 +34,7 @@ export class DefaultUI {
   private liveBadge!: HTMLElement;
   private progressFill!: HTMLElement;
   private bufferedFill!: HTMLElement;
+  private markerSignature = '';
   private timeline!: HTMLElement;
   private timelineThumbnailPreview!: HTMLElement;
   private timelineThumbnailImage!: HTMLImageElement;
@@ -450,15 +451,12 @@ export class DefaultUI {
 
     this.listen(this.wrapper, 'mousemove', resetIdle);
     this.listen(this.wrapper, 'touchstart', resetIdle);
+    for (const track of Array.from(this.videoEl.textTracks)) this.bindSubtitleTrack(track);
+    const onAddTrack = (e: TrackEvent) => this.bindSubtitleTrack(e.track as TextTrack);
+    this.videoEl.textTracks.addEventListener?.('addtrack', onAddTrack);
+    this.domCleans.push(() => this.videoEl.textTracks.removeEventListener?.('addtrack', onAddTrack));
     this.listen(this.wrapper, 'mouseleave', () => {
 
-          // Subtitle track binding — bind existing tracks and watch for new ones
-          for (let i = 0; i < this.videoEl.textTracks.length; i++) {
-            this.bindSubtitleTrack(this.videoEl.textTracks[i]);
-          }
-          const onAddTrack = (e: TrackEvent) => this.bindSubtitleTrack(e.track as TextTrack);
-          this.videoEl.textTracks.addEventListener('addtrack', onAddTrack);
-          this.domCleans.push(() => this.videoEl.textTracks.removeEventListener('addtrack', onAddTrack));
       if (!this.player.getState().paused && !this.menuOpen) {
         this.setControlsIdle(true);
       }
@@ -978,6 +976,24 @@ export class DefaultUI {
 
   private updateState(state: PlayerStateSnapshot) {
     this.resetUiForSourceChange(state);
+    const times = state.source?.adBreakTimes || [];
+    const signature = times.join(',') + '/' + state.duration;
+    if (signature !== this.markerSignature) {
+      this.markerSignature = signature;
+      this.timeline.querySelectorAll('.flux-ad-marker').forEach(marker => marker.remove());
+      for (const at of times) {
+        if (!Number.isFinite(state.duration) || at >= state.duration) continue;
+        const marker = document.createElement('span');
+        marker.className = 'flux-ad-marker';
+        marker.title = at === 0 ? 'Pre-roll ad' : 'Ad at ' + this.formatTime(at);
+        marker.style.cssText = 'position:absolute;top:-2px;height:8px;width:4px;border-radius:1px;background:#ffd45e;z-index:2';
+        marker.style.left = (100 * at / state.duration) + '%';
+        this.timeline.append(marker);
+      }
+    }
+    if (state.selectedSubtitle === null && !state.availableSubtitles.some(track => track.selected)) {
+      this.subtitleDisplay.replaceChildren();
+    }
     this.syncThumbnailTrack(state).catch((error) => {
       console.warn('[DefaultUI] Thumbnail sync failed', error);
     });

@@ -1,0 +1,12 @@
+Sintel © 2010 Blender Foundation | www.sintel.org
+Big Buck Bunny © 2008 Blender Foundation | www.bigbuckbunny.org
+Film and trailer excerpts used under CC BY 3.0 https://creativecommons.org/licenses/by/3.0/
+
+Source trailers distributed by W3C:
+https://media.w3.org/2010/05/sintel/trailer.mp4
+https://media.w3.org/2010/05/bunny/trailer.mp4
+
+Flux adapted the Sintel trailer into three H.264 renditions, stereo and mono audio, English and Spanish descriptive captions, poster and seek thumbnails, and a ClearKey-encrypted DASH example. The public demo key is provided in the application.
+The Big Buck Bunny trailer was excerpted for the native H.264 and AV1 MP4, VP9 WebM, poster and three-second promotional break. Demonstration use implies no endorsement.
+The external Widevine Sintel stream and license endpoint are referenced by the Shaka Player demo catalog.
+The external multilingual and PlayReady examples use the Tears of Steel test vector from Axinom (https://github.com/Axinom/dash-test-vectors); film © Blender Foundation, mango.blender.org. The live example streams Croatia reference footage directly from the DASH-IF live simulator.

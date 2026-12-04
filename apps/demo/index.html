@@ -10,14 +10,23 @@
   <header class="mast"><div class="mast-inner"><a class="brand" href="./" aria-label="Flux home"><i aria-hidden="true">≋</i> Flux</a><nav class="tab-switcher" aria-label="Demo navigation"><button id="tabShowcase" class="tab-btn active">Player lab</button><button id="tabDocs" class="tab-btn">Documentation</button></nav></div></header>
   <main class="shell">
     <section id="showcasePanel" class="tab-panel">
-      <header class="intro"><h1>Playback studio<span>.</span></h1><p>Test a stream, switch playback engines, and inspect the session as it happens.</p></header>
-      <section class="stage" aria-label="Playback demo"><div class="screen"><div id="player" class="player-container"></div><div class="caption"><strong id="filmTitle">Afterglow</strong><span id="filmMeta">Motion study · 540p</span></div></div>
+      <header class="intro"><h1>Playback studio<span>.</span></h1><p>Switch tracks, compare codecs and test protected playback with Blender open films.</p></header>
+      <section class="stage" aria-label="Playback demo"><div class="demonstration"><div class="screen"><div id="player" class="player-container"></div><div class="caption"><strong id="filmTitle">Sintel</strong><span id="filmMeta">Blender Foundation · Trailer</span></div></div>
+    <section class="workbench" aria-label="Selected demonstration">
+      <div><h2 id="demoTitle">HLS streaming</h2><p id="demoGuide"></p><output id="sessionSignal" aria-live="polite"></output></div>
+      <div class="selectors">
+        <label>Video quality<select id="qualityChoice"></select></label>
+        <label>Audio track<select id="audioChoice"></select></label>
+        <label>Captions<select id="captionChoice"></select></label>
+        <label>Decoded picture<output id="picture">Waiting for frames</output></label>
+      </div>
+      <details class="playback-help"><summary>Playback controls and keyboard shortcuts</summary>
+        <p>With the player focused, press Space or K to play or pause, ← or → to seek five seconds, M to mute, C to toggle captions, and F for fullscreen. Open Settings for speed, audio, captions and quality. The player shows replay at the end and picture-in-picture on compatible devices.</p>
+      </details>
+    </section>
+    </div>
       <aside class="library"><h2>Demo library</h2>
-        <button class="scene" id="heroLoadHls" aria-pressed="true"><span>HLS streaming</span><small>Segmented playback</small></button>
-        <button class="scene" id="heroLoadDash" aria-pressed="false"><span>MPEG-DASH</span><small>Media Source Extensions</small></button>
-        <button class="scene" id="heroLoadMp4" aria-pressed="false"><span>Progressive MP4</span><small>Native browser playback</small></button>
-        <button class="scene" id="heroLoadAd" aria-pressed="false"><span>Pre-roll advertising</span><small>Three-second house ad</small></button>
-        <button class="scene" id="heroLoadLive" aria-pressed="false"><span>Live stream</span><small>External CMAF feed</small></button>
+        <div id="examples"></div>
       </aside></section>
     <section class="layout">
       <div class="left-col" style="display:grid; gap:1rem;">
@@ -27,17 +36,7 @@
           <div class="control-grid">
             <div class="field">
               <label for="presetSelect">Source Preset</label>
-              <select id="presetSelect">
-                <option value="hls">HLS</option>
-                <option value="dash">DASH</option>
-                <option value="mp4">MP4</option>
-                <option value="ad">Pre-roll + MP4</option>
-                <option value="av1">AV1 (DASH)</option>
-                <option value="live">Live</option>
-                <option value="custom">Custom</option>
-                <option value="sintel-hls">Sintel HLS (multi-audio + subtitles)</option>
-                <option value="sintel-dash">Sintel DASH (multi-audio + subtitles)</option>
-              </select>
+              <select id="presetSelect"></select>
             </div>
             <div class="field">
               <label for="sourceUrl">Source Loader</label>
@@ -279,7 +278,7 @@ await player.load({ src: 'https://example.com/live.mpd' });</pre>
         <article class="doc-card">
           <h3>Showcase Elements</h3>
           <ul class="doc-list">
-            <li><strong>Hero CTA:</strong> quick-load HLS, DASH, and Live stream presets.</li>
+            <li><strong>Demo library:</strong> select a film, container and playback scenario. The inspector lists the tracks exposed by the active stream.</li>
             <li><strong>Stream settings:</strong> source preset selector, source URL loader, VTT URL field, speed selector, theme/devtools switches.</li>
             <li><strong>Live Player Status:</strong> playback state, time, quality, audio, subtitle, live/DVR indicators.</li>
             <li><strong>Event Log:</strong> timestamped runtime stream with info/warn/error severity.</li>
@@ -292,9 +291,11 @@ await player.load({ src: 'https://example.com/live.mpd' });</pre>
           <ul class="doc-list">
             <li><strong>HLS:</strong> adaptive HTTP Live Streaming source.</li>
             <li><strong>DASH:</strong> MPEG-DASH adaptive source.</li>
-            <li><strong>AV1:</strong> AV1-over-DASH capability validation stream.</li>
+            <li><strong>AV1:</strong> AV1 video and AAC audio in MP4.</li>
             <li><strong>MP4:</strong> progressive file playback.</li>
-            <li><strong>Live:</strong> low-latency CMAF live manifest.</li>
+            <li><strong>Live:</strong> DASH-IF live simulator with a moving presentation window.</li>
+            <li><strong>Advertising:</strong> pre-roll and mid-roll markers, once per source load.</li>
+            <li><strong>DRM:</strong> local encrypted ClearKey sample, external Widevine and PlayReady test services.</li>
             <li><strong>Sintel presets:</strong> multi-audio + subtitle tracks for track switching demos.</li>
             <li><strong>thumbnailVtt:</strong> hover timeline thumbnail cues (single image or spritesheet).</li>
           </ul>
@@ -383,7 +384,7 @@ player.setTheme({
       </div>
     </section>
   </main>
-  <footer>Flux Player · Free for noncommercial use. <a href="https://github.com/Supr-Design/Flux#licensing">Commercial licensing ↗</a> · <a href="./third-party-licenses.txt">Third-party notices</a></footer>
+  <footer><p>Film excerpts, encodes and frame previews adapted from <a href="https://www.sintel.org/">Sintel</a> © 2010 Blender Foundation and <a href="https://www.bigbuckbunny.org/">Big Buck Bunny</a> © 2008 Blender Foundation, under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. <a href="./films/credits.txt">Media credits and modifications</a>.</p>Flux Player · Free for noncommercial use. <a href="https://github.com/Supr-Design/Flux#licensing">Commercial licensing ↗</a> · <a href="./third-party-licenses.txt">Third-party notices</a></footer>
 
   <script type="module" src="/main.ts"></script>
 </body>

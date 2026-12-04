@@ -215,10 +215,10 @@ export class HlsEngine implements IEngine {
         maxBufferLength: manifestFastPath ? 8 : 16,
         maxMaxBufferLength: manifestFastPath ? 12 : 30,
         // Fast-path: skip expensive text/metadata parsing for startup-focused profiles.
-        enableWebVTT: !manifestFastPath,
+        enableWebVTT: true,
         enableIMSC1: !manifestFastPath,
         enableCEA708Captions: !manifestFastPath,
-        renderTextTracksNatively: !manifestFastPath,
+        renderTextTracksNatively: true,
         enableDateRangeMetadataCues: !manifestFastPath,
         enableEmsgMetadataCues: !manifestFastPath,
         // Startup stability: keep manifest prefetching, but avoid progressive partial appends
@@ -365,7 +365,7 @@ export class HlsEngine implements IEngine {
       });
       
       this.hls.on(HlsCtor.Events.LEVEL_SWITCHED, (_event: any, data: any) => {
-        this.emit('qualitychange', { level: data.level === -1 ? 'auto' : data.level });
+        this.emit('qualitychange', { level: this.hls?.autoLevelEnabled ? 'auto' : data.level });
         this.syncTracks();
       });
 

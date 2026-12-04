@@ -5,9 +5,10 @@ export interface PlayerSource {
   drm?: Partial<Record<'com.widevine.alpha' | 'com.microsoft.playready', {
     serverURL: string;
     httpRequestHeaders?: Record<string, string>;
-  }>>;
+  }>> & { 'org.w3.clearkey'?: { clearkeys: Record<string, string> } };
   /** Direct media URL for one client-side pre-roll per source load. */
   preroll?: { src: string };
+  midrolls?: { at: number; src: string }[];
   src: string;
   type?: SourceType;
   mimeType?: string;
@@ -20,6 +21,7 @@ export interface PlayerSource {
 }
 
 export interface SourceMetadata {
+  adBreakTimes?: number[];
   src: string;
   requestedType: SourceType;
   detectedType: SourceType;
@@ -208,7 +210,7 @@ export interface EngineEvents {
   ended: void;
   seeked: { currentTime: number };
   timeupdate: { currentTime: number };
-  durationchange: { duration: number };
+  durationchange: { duration: number; isLive?: boolean };
   volumechange: { volume: number; muted: boolean };
   ratechange: { playbackRate: number };
   progress: { buffered: { start: number; end: number }[] };

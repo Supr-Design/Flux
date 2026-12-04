@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--Generated with https://github.com/shaka-project/shaka-packager version v3.9.3-0a8ba4f-release-->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="urn:mpeg:dash:schema:mpd:2011 DASH-MPD.xsd" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011" minBufferTime="PT2S" type="static" mediaPresentationDuration="PT52.208332S">
+  <Period id="0">
+    <AdaptationSet id="1" contentType="video" maxWidth="854" maxHeight="480" frameRate="12288/512" subsegmentAlignment="true">
+      <Representation id="0" bandwidth="378224" codecs="avc1.640015" mimeType="video/mp4" sar="1:1" width="428" height="240">
+        <BaseURL>v240.mp4</BaseURL>
+        <SegmentBase indexRange="876-1075" timescale="12288">
+          <Initialization range="0-875"/>
+        </SegmentBase>
+      </Representation>
+      <Representation id="1" bandwidth="669466" codecs="avc1.64001e" mimeType="video/mp4" sar="1:1" width="640" height="360">
+        <BaseURL>v360.mp4</BaseURL>
+        <SegmentBase indexRange="877-1076" timescale="12288">
+          <Initialization range="0-876"/>
+        </SegmentBase>
+      </Representation>
+      <Representation id="2" bandwidth="1050884" codecs="avc1.64001e" mimeType="video/mp4" sar="1:1" width="854" height="480">
+        <BaseURL>v480.mp4</BaseURL>
+        <SegmentBase indexRange="877-1076" timescale="12288">
+          <Initialization range="0-876"/>
+        </SegmentBase>
+      </Representation>
+    </AdaptationSet>
+    <AdaptationSet id="0" contentType="audio" lang="en" subsegmentStartsWithSAP="1" subsegmentAlignment="true">
+      <Representation id="3" bandwidth="133190" codecs="mp4a.40.2" mimeType="audio/mp4" audioSamplingRate="48000">
+        <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2"/>
+        <BaseURL>Stereo.mp4</BaseURL>
+        <SegmentBase indexRange="768-955" timescale="48000">
+          <Initialization range="0-767"/>
+        </SegmentBase>
+      </Representation>
+      <Representation id="4" bandwidth="58392" codecs="mp4a.40.2" mimeType="audio/mp4" audioSamplingRate="48000">
+        <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="1"/>
+        <BaseURL>Mono.mp4</BaseURL>
+        <SegmentBase indexRange="797-984" timescale="48000">
+          <Initialization range="0-796"/>
+        </SegmentBase>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
