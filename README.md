@@ -4,6 +4,33 @@ Modular web video player platform with native, HLS, and DASH playback engines, d
 
 [Try the playback studio](https://supr-design.github.io/Flux/). Explore the Blender Foundation’s Sintel and Big Buck Bunny trailers. The studio includes three HLS/DASH renditions, alternate audio, two descriptive caption tracks, seek thumbnails, native MP4/WebM, marked video ads and encrypted playback. [Media credits](apps/demo/public/films/credits.txt).
 
+## Install from npm
+
+Run this in your web app's directory. The package includes TypeScript declarations and loads the HLS or DASH engine when the source needs it. [View @supr-design/flux-player on npm](https://www.npmjs.com/package/@supr-design/flux-player).
+
+```sh
+npm install @supr-design/flux-player
+```
+
+Add the player container to your page:
+
+```html
+<div id="player" style="width: 100%; aspect-ratio: 16 / 9"></div>
+```
+
+In your app's browser entry point, import the player and its controls stylesheet:
+
+```js
+import { createPlayer } from '@supr-design/flux-player';
+import '@supr-design/flux-player/styles.css';
+
+const player = createPlayer('#player', {
+  source: { src: 'https://supr-design.github.io/Flux/films/sintel/master.m3u8' }
+});
+```
+
+Click **Play** to watch the sample, or replace `src` with your own stream URL.
+
 ## Licensing
 
 Flux is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Its permitted uses are free. Commercial uses outside that grant require a separate paid agreement from the rights holder. [Request commercial terms from the repository maintainer](https://github.com/Supr-Design/Flux/issues/new?title=Commercial%20licensing%20inquiry). Third-party components retain their respective licenses.
@@ -41,17 +68,7 @@ await player.play();
 - Instance-scoped DevTools overlay with state and recent event timeline.
 - Monorepo package boundaries with export maps and dist entrypoints.
 
-## Install from npm
-
-Install the player and its streaming engines together:
-
-```sh
-npm install @supr-design/flux-player
-```
-
-Import `createPlayer` and the stylesheet as shown below. [View the package on npm](https://www.npmjs.com/package/@supr-design/flux-player).
-
-### Build the standalone npm package
+## Build the standalone npm package
 
 From the checkout, run `npm ci` and `npm run pack:npm`. The latter builds the
 browser player and writes `dist/supr-design-flux-player-1.1.0.tgz`. Copy the
@@ -59,17 +76,6 @@ tarball into your app's `vendor/` directory and install it from the app root:
 
 ```sh
 npm install ./vendor/supr-design-flux-player-1.1.0.tgz
-```
-
-In a page with a mounted `<div id="player" style="aspect-ratio:16/9"></div>`:
-
-```js
-import { createPlayer } from '@supr-design/flux-player';
-import '@supr-design/flux-player/styles.css';
-
-const player = createPlayer('#player', {
-  source: { src: 'https://supr-design.github.io/Flux/films/sintel/master.m3u8' }
-});
 ```
 
 This tarball contains the streaming engines, stylesheet, TypeScript declarations
@@ -166,29 +172,29 @@ Importing Flux in the browser can auto-scan and initialize all `[data-flux-playe
 You can also trigger this manually:
 
 ```ts
-import { autoInitFluxPlayers } from '@flux/player';
+import { autoInitFluxPlayers } from '@supr-design/flux-player';
 
 autoInitFluxPlayers();
 ```
 
 ## Browser Global Entry
 
-For script-tag integrations, use the browser entry so Flux is available on `window.Flux`:
+The npm package also exports the `Flux` namespace:
 
 ```ts
-import { Flux } from '@flux/player/browser';
+import { Flux } from '@supr-design/flux-player';
 
 Flux.createPlayer('#player-container', {
   source: { src: 'https://example.com/video.m3u8' }
 });
 ```
 
-For plain HTML distribution builds, ship the generated player bundle and styles:
+For plain HTML, copy `flux-player.umd.js` and `styles.css` from `node_modules/@supr-design/flux-player/` into your site's `vendor/flux/` directory:
 
 ```html
-<div id="player"></div>
-<script src="/dist/flux-player.umd.js"></script>
-<link rel="stylesheet" href="/dist/styles.css" />
+<link rel="stylesheet" href="./vendor/flux/styles.css" />
+<div id="player" style="width: 100%; aspect-ratio: 16 / 9"></div>
+<script src="./vendor/flux/flux-player.umd.js"></script>
 <script>
   const player = window.Flux.createPlayer('#player', {
     source: { src: 'https://example.com/video.m3u8' }
