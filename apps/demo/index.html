@@ -60,6 +60,10 @@
                 <option value="2">2x</option>
               </select>
             </div>
+            <details class="protection"><summary>Customize controls</summary>
+              <label for="accent">Player accent</label><input type="color" id="accent" value="#2563eb">
+              <label for="layout">Toolbar</label><select id="layout"><option value="full">Standard</option><option value="compact">Compact with +10s button</option></select>
+            </details>
             <details class="protection"><summary>DASH content protection</summary><label for="system">Key system</label><select id="system"><option value="com.widevine.alpha">Widevine</option><option value="com.microsoft.playready">PlayReady</option></select><label for="licenseUrl">License server URL</label><input type="url" id="licenseUrl" placeholder="https://" autocomplete="off"><small>Applies to custom DASH streams. Use a client-accessible HTTPS endpoint.</small></details>
             <div class="toggle-row">
               <div class="toggle-meta">

@@ -116,6 +116,25 @@ test('recovers from a missing first HLS manifest', async ({ page }) => {
   await expect.poll(() => page.locator('.flux-player-video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.2);
 });
 
+test('changes skin and toolbar while the film is playing', async ({ page }) => {
+  await page.getByRole('button', { name: /Progressive MP4/ }).click();
+  const video = page.locator('.flux-player-video');
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThan(1);
+  await page.locator('.flux-player-big-play').click();
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
+  await page.getByText('Customize controls', { exact: true }).click();
+  await page.getByLabel('Player accent').fill('#ff8800');
+  await expect(page.locator('.flux-player-wrapper')).toHaveCSS('--flux-player-colors-brandPrimary', '#ff8800');
+  await page.getByLabel('Toolbar', { exact: true }).selectOption('compact');
+  await expect(page.locator('.flux-btn-mute')).toBeHidden();
+  await video.hover();
+  await page.getByRole('button', { name: '+10s', exact: true }).click();
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(10);
+  await expect(video).toHaveJSProperty('paused', false);
+  await page.getByLabel('Toolbar', { exact: true }).selectOption('full');
+  await expect(page.locator('.flux-btn-mute')).toBeVisible();
+});
+
 test('buffered HLS playback continues across a brief network outage', async ({ page, context }) => {
   const video = page.locator('.flux-player-video');
   await page.locator('.flux-player-big-play').click();

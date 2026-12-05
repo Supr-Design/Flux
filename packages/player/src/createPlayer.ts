@@ -570,6 +570,7 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
     setVolume: (volume: number) => core.setVolume(volume),
     setMuted: (muted: boolean) => core.setMuted(muted),
     setPlaybackRate: (rate: number) => core.setPlaybackRate(rate),
+    setToolbar: toolbar => ui?.setToolbar(toolbar),
     setTheme: (theme: any) => {
       if (containerEl) applyTheme(containerEl.querySelector('.flux-player-wrapper') || containerEl, theme);
     },

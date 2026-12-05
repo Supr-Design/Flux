@@ -35,7 +35,16 @@ export interface ThemeOverrideConfig {
   [key: string]: string | Record<string, string>;
 }
 
+export interface ToolbarConfig {
+  hidden?: Array<'play' | 'volume' | 'settings' | 'pip' | 'fullscreen'>;
+  buttons?: Array<{
+    label: string;
+    onClick: (player: Pick<PlayerInstance, 'getState' | 'seek' | 'setMuted'>) => void;
+  }>;
+}
+
 export interface UIConfig {
+  toolbar?: ToolbarConfig;
   headless?: boolean;
   target?: string | HTMLElement;
   seekOnDrag?: boolean;
@@ -189,6 +198,7 @@ export interface PlayerInstance {
   setVolume(volume: number): void;
   setMuted(muted: boolean): void;
   setPlaybackRate(rate: number): void;
+  setToolbar(toolbar: ToolbarConfig): void;
   setTheme(theme: string | ThemeOverrideConfig): void;
   setQuality(level: string | number | "auto"): void;
   setSubtitle(trackId: string | null): void;

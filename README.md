@@ -229,3 +229,20 @@ Full benchmark architecture, fairness rules, metrics definitions, and caveats ar
 - Default UI is enabled unless `ui.headless` is set.
 - Thumbnail previews are hidden entirely when no `thumbnailVtt` is provided.
 - DevTools and analytics are optional and can be enabled per instance.
+
+### Customize a running player
+
+Pass a toolbar configuration as `ui.toolbar` at creation or replace it with
+`setToolbar` during playback. Pass an empty object to restore the standard
+toolbar. Custom buttons use the supplied label as their accessible name.
+
+```ts
+player.setTheme({ base: 'dark', colors: { brandPrimary: '#ff8800' } });
+player.setToolbar({
+  hidden: ['pip', 'volume'],
+  buttons: [{
+    label: '+10s',
+    onClick: p => p.seek(Math.min(p.getState().duration, p.getState().currentTime + 10))
+  }]
+});
+```

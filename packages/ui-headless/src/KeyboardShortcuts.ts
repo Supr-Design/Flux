@@ -16,7 +16,8 @@ export class KeyboardShortcuts {
 
   private handleKey(e: KeyboardEvent) {
     const tagName = document.activeElement?.tagName.toLowerCase();
-    if (tagName === 'input' || tagName === 'textarea') return;
+    if (e.defaultPrevented || tagName === 'input' || tagName === 'textarea') return;
+    if (tagName === 'button' && e.key === ' ') return;
 
     let handled = false;
 

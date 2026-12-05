@@ -399,8 +399,22 @@ presetSelect.onchange = () => {
   if (!source) sourceInput.focus();
 };
 
+const accent = document.querySelector<HTMLInputElement>('#accent')!;
+let customAccent = false;
+const applySkin = () => {
+  const base = themeToggle.checked ? 'light' : 'dark';
+  player.setTheme(customAccent ? { base, colors: { brandPrimary: accent.value } } : base);
+};
+accent.addEventListener('input', () => { customAccent = true; applySkin(); });
+const layout = document.querySelector<HTMLSelectElement>('#layout')!;
+layout.addEventListener('change', () => {
+  player.setToolbar(layout.value === 'compact' ? {
+    hidden: ['volume', 'pip'],
+    buttons: [{ label: '+10s', onClick: p => p.seek(p.getState().currentTime + 10) }]
+  } : {});
+});
 themeToggle.addEventListener('change', () => {
-  player.setTheme(themeToggle.checked ? 'light' : 'dark');
+  applySkin();
   pushEvent('info', `theme • ${themeToggle.checked ? 'light' : 'dark'}`);
 });
 

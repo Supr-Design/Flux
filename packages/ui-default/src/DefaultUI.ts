@@ -1,4 +1,4 @@
-import { PlayerPublicCore, PlayerStateSnapshot } from '@flux/core';
+import { PlayerPublicCore, PlayerStateSnapshot, ToolbarConfig } from '@flux/core';
 import { icons } from './icons';
 import { A11yHooks } from '@flux/ui-headless';
 import { applyTheme } from '@flux/theme-engine';
@@ -26,6 +26,7 @@ export class DefaultUI {
   private replayBtn!: HTMLElement;
   private errorPanel!: HTMLElement;
   private errorTextEl!: HTMLElement;
+  private extraButtons!: HTMLElement;
   private playBtn!: HTMLElement;
   private muteBtn!: HTMLElement;
   private pipBtn!: HTMLElement;
@@ -241,6 +242,9 @@ export class DefaultUI {
     this.settingsBtn.setAttribute('aria-expanded', 'false');
 
     rightGroup.appendChild(this.liveBadge);
+    this.extraButtons = document.createElement('div');
+    this.extraButtons.className = 'flux-player-toolbar-group';
+    rightGroup.appendChild(this.extraButtons);
     rightGroup.appendChild(this.pipBtn);
     rightGroup.appendChild(this.settingsBtn);
     rightGroup.appendChild(this.fullscreenBtn);
@@ -265,7 +269,7 @@ export class DefaultUI {
     this.wrapper.appendChild(this.overlay);
 
     this.container.appendChild(this.wrapper);
-    this.setupControlRovingTabindex();
+    this.setToolbar(this.uiConfig.toolbar ?? {});
     
     // Apply default dark theme initially if not styled
     applyTheme(this.wrapper, 'dark');
@@ -322,6 +326,7 @@ export class DefaultUI {
     });
 
     this.updatePipAvailability();
+    this.setupControlRovingTabindex();
 
     this.listen(this.pipBtn, 'click', async () => {
       await this.togglePip();
@@ -463,16 +468,37 @@ export class DefaultUI {
     });
   }
 
+  setToolbar(config: ToolbarConfig) {
+    const hidden = new Set(config.hidden);
+    const controls = { play: this.playBtn, volume: this.volumeSlider.parentElement!,
+      settings: this.settingsBtn, pip: this.pipBtn, fullscreen: this.fullscreenBtn };
+    for (const name of Object.keys(controls) as Array<keyof typeof controls>) {
+      controls[name].classList.toggle('flux-hidden', hidden.has(name));
+    }
+    if (hidden.has('settings') && this.menuOpen) this.toggleMenu(false);
+    this.extraButtons.replaceChildren(...(config.buttons ?? []).map(({ label, onClick }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'flux-player-icon-btn';
+      button.textContent = label;
+      button.onclick = () => onClick(this.player);
+      return button;
+    }));
+    this.extraButtons.style.display = this.extraButtons.childElementCount ? '' : 'none';
+    this.setupControlRovingTabindex();
+  }
+
   private setupControlRovingTabindex() {
     this.controlElements = [
       this.playBtn,
       this.muteBtn,
       this.volumeSlider,
       this.timeline,
+      ...Array.from(this.extraButtons.querySelectorAll('button')),
       this.settingsBtn,
       this.pipBtn,
       this.fullscreenBtn
-    ];
+    ].filter(element => !element.closest('.flux-hidden') && !element.hasAttribute('disabled'));
 
     this.controlElements.forEach((element, index) => {
       element.tabIndex = index === 0 ? 0 : -1;

@@ -495,3 +495,7 @@
 .flux-player-timeline.flux-disabled .flux-player-timeline-progress::after {
   display: none;
 }
+
+.flux-player-toolbar-group .flux-hidden {
+  display: none;
+}
