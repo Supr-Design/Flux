@@ -157,3 +157,24 @@ test('buffered HLS playback continues across a brief network outage', async ({ p
   }
   await expect(video).toHaveJSProperty('paused', false);
 });
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 720 }]) {
+  test(`player tools stay in view at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const player = page.locator('#player');
+    const startingPosition = await player.boundingBox();
+    await page.getByRole('tab', { name: 'Theme' }).click();
+    await page.getByLabel('Light theme').check();
+    await page.getByRole('tab', { name: 'Theme' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('tab', { name: 'Analytics' })).toBeFocused();
+    const analytics = page.getByRole('tabpanel', { name: 'Analytics' });
+    await expect(analytics.getByText('Rebuffers', { exact: true })).toBeInViewport();
+    await analytics.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(analytics.getByRole('heading', { name: 'Event Log' })).toBeVisible();
+    await expect(player).toBeInViewport({ ratio: 1 });
+    expect(await player.boundingBox()).toEqual(startingPosition);
+    await page.getByRole('tab', { name: 'Source', exact: true }).click();
+    await expect(page.getByLabel('Source Loader')).toBeInViewport();
+  });
+}
