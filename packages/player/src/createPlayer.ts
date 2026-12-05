@@ -457,7 +457,7 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
         return;
       }
 
-      const onLoadedData = () => {
+      {
         let rafId: number | null = null;
         const startedAt = Date.now();
         const tick = () => {
@@ -468,7 +468,7 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
           }
 
           if (Date.now() - startedAt > 15000) {
-            // Give up after timeout; onPlaying fallback in collector still exists.
+            // No advancing frame was observed.
             return;
           }
 
@@ -484,11 +484,7 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
             window.cancelAnimationFrame(rafId);
           }
         };
-      };
-      video.addEventListener('loadeddata', onLoadedData, { once: true });
-      frameObserverCleanup = () => {
-        video.removeEventListener('loadeddata', onLoadedData);
-      };
+      }
     };
 
     const directVideo = containerEl.querySelector('video');
@@ -511,13 +507,18 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
   };
 
   let request = 0;
-  const load = async (source: PlayerSource) => {
+  let playIntent = 0;
+  let pendingLoad: Promise<void> | null = null;
+  const loadSource = async (source: PlayerSource) => {
     if (destroyed) throw new Error('Player has been destroyed');
     const current = ++request;
+    frameObserverCleanup?.();
     metricsCollector.resetForNewSource();
     metricsCollector.onSourceLoadRequested();
     const removeWarmup = warmSourceOrigin(source.src);
-    const removePreload = injectManifestPreload(source.src);
+    const format = detectSourceType(source.src, source.mimeType);
+    const removePreload = [source.type, format].some(t => t === 'dash' || t === 'hls')
+      ? injectManifestPreload(source.src) : () => undefined;
     try {
       await ensureEngineRegistered(source);
       if (!destroyed && current === request) await core.load(source);
@@ -526,15 +527,31 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
       removePreload();
     }
   };
+  const load = (source: PlayerSource) => {
+    ++playIntent;
+    const loading = loadSource(source);
+    pendingLoad = loading;
+    const clear = () => { if (pendingLoad === loading) pendingLoad = null; };
+    void loading.then(clear, clear);
+    return loading;
+  };
   if (config.source) void load(config.source).catch(error => console.error('Autoload failed', error));
 
   const instance: PlayerInstance = {
     load,
     play: async () => {
-      await waitForStartupGate();
+      const intent = ++playIntent;
+      metricsCollector.onPlayCalled();
+      if (pendingLoad) await pendingLoad;
+      if (destroyed || intent !== playIntent) return;
+      const perf = config.performance;
+      const immediate = perf?.startupMode === 'fast-first-frame' &&
+        perf.startupBufferSeconds === undefined && perf.startupStrategy !== 'safe';
+      if (!immediate && core.getState().currentTime === 0) await waitForStartupGate();
+      if (destroyed || intent !== playIntent) return;
       return core.play();
     },
-    pause: () => core.pause(),
+    pause: () => { ++playIntent; core.pause(); },
     destroy: async () => {
       if (destroyed) {
         return;
@@ -587,6 +604,8 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
   core.on('waiting', () => {
     metricsCollector.onWaiting();
   });
+
+  core.on('playback_requested', () => metricsCollector.onPlayCalled());
 
   core.on('play', () => {
     installFirstFrameObserver();

@@ -160,10 +160,7 @@ export class StartupMetricsCollector {
         totalRebufferDurationMs: this.startup.totalRebufferDurationMs
       });
     }
-    // Fallback path only while we're waiting for the post-play first frame.
-    if (this.awaitingFirstFrameAfterPlay && this.startup.firstFrameAt === null) {
-      this.onFirstFrame();
-    }
+
   }
 
   onTelemetry(name: string, at: number = now(), data?: any): void {
