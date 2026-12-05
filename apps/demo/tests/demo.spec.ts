@@ -197,3 +197,17 @@ test('documentation diagrams explain formats and open the selected studio tool',
     await page.getByRole('button', { name: 'Documentation' }).click();
   }
 });
+
+test('custom play and pause icons follow playback and reset in place', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Theme' }).click();
+  const picker = page.getByLabel('Play and pause icons');
+  await picker.selectOption('outline');
+  const button = page.locator('.flux-btn-play');
+  await expect(button.locator('img')).toHaveJSProperty('naturalWidth', 24);
+  await page.locator('.flux-player-big-play').click();
+  await expect(button).toHaveAccessibleName('Pause');
+  await expect(button.locator('img')).toHaveAttribute('src', './icons/outline-pause.svg');
+  await picker.selectOption('default');
+  await expect(button.locator('svg')).toHaveCount(1);
+  await expect(page.locator('.flux-player-video')).toHaveJSProperty('paused', false);
+});

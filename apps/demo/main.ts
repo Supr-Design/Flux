@@ -406,6 +406,12 @@ const applySkin = () => {
   player.setTheme(customAccent ? { base, colors: { brandPrimary: accent.value } } : base);
 };
 accent.addEventListener('input', () => { customAccent = true; applySkin(); });
+const playbackIcons = document.querySelector<HTMLSelectElement>('#playbackIcons')!;
+playbackIcons.addEventListener('change', () => {
+  player.setIcons(playbackIcons.value === 'outline'
+    ? { play: './icons/outline-play.svg', pause: './icons/outline-pause.svg' }
+    : {});
+});
 const layout = document.querySelector<HTMLSelectElement>('#layout')!;
 layout.addEventListener('change', () => {
   player.setToolbar(layout.value === 'compact' ? {
