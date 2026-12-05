@@ -221,6 +221,7 @@
           <a href="#docs-source">Build from source</a>
           <a href="#docs-release">Install a release</a>
           <a href="#docs-embed">Embed examples</a>
+          <a href="#docs-methods">Player methods</a>
         </nav>
       </header>
 
@@ -417,21 +418,48 @@ npm install ./vendor/flux/v1.1.0/*.tgz</pre>
         </article>
 
         <article class="doc-card full">
-          <h3>Playback API Surface</h3>
-          <p>Key player methods available in runtime.</p>
-          <pre class="code-block">player.load(source)
-player.play()
-player.pause()
-player.seek(seconds)
-player.setVolume(0..1)
-player.setMuted(boolean)
-player.setPlaybackRate(number)
-player.setQuality('auto' | level)
-player.setSubtitle(trackId | null)
-player.setAudioTrack(trackId)
-player.setTheme('dark' | 'light' | customTheme)
-player.getState()
-player.on(eventName, callback)</pre>
+          <h3 id="docs-methods">Player methods</h3>
+          <p>Call these methods on the instance returned by <code>createPlayer(target, config)</code>. The target is a CSS selector or a mounted HTML element. Create one instance per target.</p>
+          <h4>Playback and lifecycle</h4>
+          <dl class="method-list">
+            <div><dt><code>load(source) → Promise&lt;void&gt;</code></dt><dd>Replace the current stream. Pass a source object such as { src: movieUrl }; await the promise before starting the new film.</dd></div>
+            <div><dt><code>play() → Promise&lt;void&gt;</code></dt><dd>Start or resume playback. Call from a user action and handle rejection if the browser blocks playback.</dd></div>
+            <div><dt><code>pause()</code></dt><dd>Pause the current source.</dd></div>
+            <div><dt><code>seek(seconds)</code></dt><dd>Move to an absolute position in seconds. For example, seek(30) moves to 00:30.</dd></div>
+            <div><dt><code>setVolume(volume)</code></dt><dd>Set volume from 0 (silent) to 1 (full).</dd></div>
+            <div><dt><code>setMuted(muted)</code></dt><dd>Mute with true or unmute with false.</dd></div>
+            <div><dt><code>setPlaybackRate(rate)</code></dt><dd>Set the speed multiplier. Use 1 for normal speed or 1.5 for faster playback.</dd></div>
+            <div><dt><code>destroy() → Promise&lt;void&gt;</code></dt><dd>Release the engine, controls and listeners. Await teardown before reusing the same mount element.</dd></div>
+          </dl>
+          <h4>Tracks and appearance</h4>
+          <dl class="method-list">
+            <div><dt><code>setQuality(level)</code></dt><dd>Pass an ID from getState().availableQualities or &#x27;auto&#x27; for adaptive selection. Manual selection requires an engine with selectable renditions.</dd></div>
+            <div><dt><code>setAudioTrack(trackId)</code></dt><dd>Switch to an ID from getState().availableAudioTracks.</dd></div>
+            <div><dt><code>setSubtitle(trackId)</code></dt><dd>Pass an ID from getState().availableSubtitles. Pass null to turn captions off.</dd></div>
+            <div><dt><code>setTheme(theme)</code></dt><dd>Apply &#x27;dark&#x27;, &#x27;light&#x27; or a theme object with a base preset and token overrides.</dd></div>
+            <div><dt><code>setToolbar(config)</code></dt><dd>Customize the default UI during playback. Pass hidden and buttons arrays, or {} to restore the standard toolbar.</dd></div>
+          </dl>
+          <h4>State, events and diagnostics</h4>
+          <dl class="method-list">
+            <div><dt><code>getState()</code></dt><dd>Return a playback snapshot including status, currentTime, buffered ranges and available tracks.</dd></div>
+            <div><dt><code>getStats()</code></dt><dd>Return the same playback snapshot shape as getState() in v1.1.0.</dd></div>
+            <div><dt><code>on(event, callback)</code></dt><dd>Subscribe to an event such as playing, waiting or error. The return value is an unsubscribe function.</dd></div>
+            <div><dt><code>getStartupMetrics()</code></dt><dd>Return startup timing, rebuffer counts and durations, and bitrate history. First-frame timing becomes available after a frame is observed.</dd></div>
+            <div><dt><code>printStartupReport()</code></dt><dd>Print a startup timing report to the browser console.</dd></div>
+            <div><dt><code>getSessionTrace()</code></dt><dd>Return timestamped events in chronological order. Enable analytics at creation to include its events.</dd></div>
+            <div><dt><code>setDevtoolsVisible(visible)</code></dt><dd>Show or hide the overlay on a player created with devtools: true.</dd></div>
+            <div><dt><code>isDevtoolsVisible()</code></dt><dd>Return whether the overlay is visible. Returns false when DevTools is disabled.</dd></div>
+          </dl>
+          <h4>Listen for playback and switch audio tracks</h4>
+          <pre class="code-block">const unsubscribe = player.on('playing', () =&gt; {
+  console.log('Playing at', player.getState().currentTime);
+});
+const track = player.getState().availableAudioTracks.find(t =&gt; t.language === 'en');
+if (track) player.setAudioTrack(track.id);
+
+// When leaving the view:
+unsubscribe();
+await player.destroy();</pre>
         </article>
 
         <article class="doc-card full">

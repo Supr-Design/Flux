@@ -606,3 +606,16 @@ footer p {
 .doc-links { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .doc-links a, .doc-card a { color: #385a21; text-underline-offset: 3px; }
 .doc-card h3[id] { scroll-margin-top: 16px; }
+.method-list { margin: 0; }
+.method-list > div {
+  display: grid;
+  grid-template-columns: minmax(190px, 1fr) 2fr;
+  gap: 6px 24px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.method-list dt { overflow-wrap: anywhere; }
+.method-list dd { margin: 0; line-height: 1.5; }
+@media (max-width: 640px) {
+  .method-list > div { grid-template-columns: 1fr; }
+}
