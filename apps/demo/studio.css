@@ -602,3 +602,7 @@ footer p {
 .stream-path li + li::before { content: "→"; position: absolute; right: 100%; width: 19px; top: 50%; transform: translateY(-50%); }
 .stream-path li:last-child { background: var(--ink); color: white; }
 .stream-path li::before { color: var(--muted); }
+
+.doc-links { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.doc-links a, .doc-card a { color: #385a21; text-underline-offset: 3px; }
+.doc-card h3[id] { scroll-margin-top: 16px; }

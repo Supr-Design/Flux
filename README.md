@@ -41,6 +41,41 @@ await player.play();
 - Instance-scoped DevTools overlay with state and recent event timeline.
 - Monorepo package boundaries with export maps and dist entrypoints.
 
+## Install from npm
+
+Install the player and its streaming engines together:
+
+```sh
+npm install @supr-design/flux-player
+```
+
+Import `createPlayer` and the stylesheet as shown below. [View the package on npm](https://www.npmjs.com/package/@supr-design/flux-player).
+
+### Build the standalone npm package
+
+From the checkout, run `npm ci` and `npm run pack:npm`. The latter builds the
+browser player and writes `dist/supr-design-flux-player-1.1.0.tgz`. Copy the
+tarball into your app's `vendor/` directory and install it from the app root:
+
+```sh
+npm install ./vendor/supr-design-flux-player-1.1.0.tgz
+```
+
+In a page with a mounted `<div id="player" style="aspect-ratio:16/9"></div>`:
+
+```js
+import { createPlayer } from '@supr-design/flux-player';
+import '@supr-design/flux-player/styles.css';
+
+const player = createPlayer('#player', {
+  source: { src: 'https://supr-design.github.io/Flux/films/sintel/master.m3u8' }
+});
+```
+
+This tarball contains the streaming engines, stylesheet, TypeScript declarations
+and license notices. The existing v1.1.0 GitHub release assets use the
+`@flux/player` import described below.
+
 ## Use a GitHub release in your website
 
 ### JavaScript app with npm and a bundler

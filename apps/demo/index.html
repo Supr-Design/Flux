@@ -216,6 +216,12 @@
       <header class="docs-hero">
         <h2>Player documentation</h2>
         <p>Explore the studio controls, follow a stream through the player, or embed Flux in your own site.</p>
+        <nav class="doc-links" aria-label="Documentation sections">
+          <a href="#docs-npm">Install from npm</a>
+          <a href="#docs-source">Build from source</a>
+          <a href="#docs-release">Install a release</a>
+          <a href="#docs-embed">Embed examples</a>
+        </nav>
       </header>
 
       <div class="docs-grid">
@@ -245,8 +251,46 @@
           </div>
         </figure>
         <article class="doc-card full">
-          <h3>Quick Start</h3>
-          <p>Use <strong>@flux/player</strong> to create a player instance, then load a source. Optional thumbnail VTT enables hover preview thumbnails.</p>
+          <h3 id="docs-npm">Install from npm</h3>
+          <p>For a bundled web app, install <a href="https://www.npmjs.com/package/@supr-design/flux-player">@supr-design/flux-player</a>. The package includes the streaming engines, styles and TypeScript declarations.</p>
+          <pre class="code-block">npm install @supr-design/flux-player</pre>
+          <p>Mount a <code>&lt;div id="player" style="aspect-ratio:16/9"&gt;&lt;/div&gt;</code> in your page. In your browser entry point:</p>
+          <pre class="code-block">import { createPlayer } from '@supr-design/flux-player';
+import '@supr-design/flux-player/styles.css';
+
+const player = createPlayer('#player', {
+  source: { src: 'https://supr-design.github.io/Flux/films/sintel/master.m3u8' }
+});</pre>
+        </article>
+        <article class="doc-card full">
+          <h3 id="docs-source">Build from source</h3>
+          <p>Use the tagged source to build the same player as v1.1.0 or to make your own changes. Download and extract the <a href="https://github.com/Supr-Design/Flux/archive/refs/tags/v1.1.0.zip">v1.1.0 source ZIP</a>, or clone the tag with Git.</p>
+          <pre class="code-block">git clone --branch v1.1.0 --depth 1 https://github.com/Supr-Design/Flux.git</pre>
+          <p>Open a terminal in the extracted or cloned folder containing <code>package-lock.json</code>. With Node.js 22.12+ and npm installed, run these commands in a Bash-compatible shell.</p>
+          <pre class="code-block">npm ci
+npm run build</pre>
+          <p>To try the studio from this checkout, run <code>npm run dev</code> and open the local URL it prints. To embed your build in another website, choose the path that matches your app.</p>
+          <h4>Plain HTML</h4>
+          <p>Copy <code>packages/player/dist/flux-player.umd.js</code> and <code>packages/ui-default/src/styles/player.css</code> into your site's <code>vendor/flux/</code> directory. Keep the generated license notices from <code>packages/player/dist/</code> with your distribution. Save the following as <code>index.html</code>, serve it over HTTP, and click Play.</p>
+          <pre class="code-block">&lt;link rel="stylesheet" href="./vendor/flux/player.css"&gt;
+&lt;div id="player" style="width: 100%; aspect-ratio: 16/9"&gt;&lt;/div&gt;
+&lt;script src="./vendor/flux/flux-player.umd.js"&gt;&lt;/script&gt;
+&lt;script&gt;
+  const player = Flux.createPlayer('#player', {
+    source: { src: 'https://supr-design.github.io/Flux/films/bunny/trailer.mp4' }
+  });
+&lt;/script&gt;</pre>
+          <h4>React, Svelte or another bundled app</h4>
+          <p>From the Flux checkout, package the build into an empty output directory.</p>
+          <pre class="code-block">bash scripts/pack-release.sh v1.1.0 release-artifacts</pre>
+          <p>Copy the resulting <code>release-artifacts</code> directory into your app beside its <code>package.json</code>. From that app directory, run:</p>
+          <pre class="code-block">(cd release-artifacts &amp;&amp; shasum -a 256 -c SHA256SUMS.txt)
+npm install ./release-artifacts/*.tgz</pre>
+          <p>Keep those archives with the app for future installs. Import <code>createPlayer</code> from <code>@flux/player</code> and import <code>@flux/player/styles.css</code> in the browser entry point. The <a href="#docs-embed">embed examples</a> show where to mount the player and release it on unmount.</p>
+        </article>
+        <article class="doc-card full">
+          <h3 id="docs-embed">Embed examples</h3>
+          <p>These examples use the GitHub tarball import <code>@flux/player</code>. For the public npm package, replace that name in both imports with <code>@supr-design/flux-player</code>. Optional thumbnail VTT enables hover preview thumbnails.</p>
           <div class="framework-pills" role="tablist" aria-label="Framework embed options">
             <button class="framework-pill active" data-framework="react" aria-selected="true">React</button>
             <button class="framework-pill" data-framework="svelte" aria-selected="false">Svelte</button>
@@ -257,18 +301,18 @@
 
           <pre class="code-block framework-snippet active" data-framework-snippet="react">import { useEffect } from 'react';
 import { createPlayer } from '@flux/player';
-import '@flux/ui-default/styles/player.css';
+import '@flux/player/styles.css';
 
 export function PlayerView() {
   useEffect(() => {
     const player = createPlayer('#player-root', {
       source: {
-        src: 'https://example.com/stream.m3u8',
-        thumbnailVtt: 'https://example.com/thumbs.vtt'
+        src: 'https://supr-design.github.io/Flux/films/sintel/master.m3u8',
+        thumbnailVtt: 'https://supr-design.github.io/Flux/films/sintel/preview.vtt'
       },
       theme: 'dark'
     });
-    return () => player.destroy();
+    return () => { void player.destroy(); };
   }, []);
 
   return &lt;div id="player-root" style={{ height: 420 }} /&gt;;
@@ -277,12 +321,12 @@ export function PlayerView() {
           <pre class="code-block framework-snippet" data-framework-snippet="svelte">&lt;script lang="ts"&gt;
   import { onMount } from 'svelte';
   import { createPlayer } from '@flux/player';
-          import '@flux/ui-default/styles/player.css';
+  import '@flux/player/styles.css';
 
   let host: HTMLDivElement;
   onMount(() => {
     const player = createPlayer(host, {
-      source: { src: 'https://example.com/stream.mpd' },
+      source: { src: 'https://supr-design.github.io/Flux/films/sintel/trailer.mpd' },
       theme: 'light'
     });
     return () =&gt; player.destroy();
@@ -294,22 +338,22 @@ export function PlayerView() {
           <pre class="code-block framework-snippet" data-framework-snippet="vanilla">&lt;div id="player" style="height:420px"&gt;&lt;/div&gt;
 &lt;script type="module"&gt;
   import { createPlayer } from '@flux/player';
-  import '@flux/ui-default/styles/player.css';
+  import '@flux/player/styles.css';
 
   const player = createPlayer('#player', {
-    source: { src: 'https://example.com/video.mp4' },
+    source: { src: 'https://supr-design.github.io/Flux/films/bunny/trailer.mp4' },
     theme: 'dark',
     devtools: true
   });
 &lt;/script&gt;</pre>
 
           <pre class="code-block framework-snippet" data-framework-snippet="script">&lt;div id="player" style="height:420px"&gt;&lt;/div&gt;
-&lt;script src="/dist/flux-player.umd.js"&gt;&lt;/script&gt;
-&lt;link rel="stylesheet" href="/dist/styles.css" /&gt;
+&lt;script src="./vendor/flux/flux-player.umd.js"&gt;&lt;/script&gt;
+&lt;link rel="stylesheet" href="./vendor/flux/player.css" /&gt;
 &lt;script&gt;
   const player = window.Flux.createPlayer('#player', {
     source: {
-      src: 'https://example.com/video.m3u8'
+      src: 'https://supr-design.github.io/Flux/films/sintel/master.m3u8'
     },
     performance: {
       startupMode: 'fast-first-frame'
@@ -324,7 +368,7 @@ export function PlayerView() {
 &lt;!-- Declarative auto-init mode --&gt;
 &lt;div
   data-flux-player
-  data-src="https://example.com/video.m3u8"
+  data-src="https://supr-design.github.io/Flux/films/sintel/master.m3u8"
   data-type="hls"
   data-theme="dark"
 &gt;&lt;/div&gt;</pre>
@@ -334,8 +378,8 @@ export function PlayerView() {
 // Framework controls the page, Flux controls playback region.
 const player = createPlayer('#player-root', {
   source: {
-    src: 'https://example.com/stream.m3u8',
-    thumbnailVtt: 'https://example.com/thumbs.vtt'
+    src: 'https://supr-design.github.io/Flux/films/sintel/master.m3u8',
+    thumbnailVtt: 'https://supr-design.github.io/Flux/films/sintel/preview.vtt'
   },
   theme: {
     base: 'light',
@@ -350,37 +394,11 @@ await player.load({ src: 'https://example.com/live.mpd' });</pre>
         </article>
 
         <article class="doc-card full">
-          <h3>Distribution Model (Single Package)</h3>
-          <p>Flux is developed as a monorepo internally, while consumer integration targets one entry package: <strong>@flux/player</strong>.</p>
-          <ul class="doc-list">
-            <li><strong>Install target:</strong> <code>@flux/player</code> (single dependency for app teams).</li>
-            <li><strong>Browser bundles:</strong> <code>dist/flux-player.es.js</code>, <code>dist/flux-player.umd.js</code>, and <code>dist/styles.css</code>.</li>
-            <li><strong>Release artifacts:</strong> GitHub Action <strong>Release Player Bundle Tarballs</strong> publishes player + internal <code>@flux/*</code> tarballs.</li>
-            <li><strong>Local install from release:</strong> <code>npm i ./*.tgz</code></li>
-            <li><strong>Internal packages:</strong> treated as implementation details, not required for consumers.</li>
-          </ul>
-          <pre class="code-block">&lt;div id="player"&gt;&lt;/div&gt;
-&lt;script src="/dist/flux-player.umd.js"&gt;&lt;/script&gt;
-&lt;link rel="stylesheet" href="/dist/styles.css" /&gt;
-&lt;script&gt;
-  const player = window.Flux.createPlayer('#player', {
-    source: { src: 'https://example.com/video.m3u8' }
-  });
-&lt;/script&gt;
-
-&lt;!-- Optional declarative auto-init --&gt;
-&lt;div data-flux-player data-src="https://example.com/video.m3u8" data-type="hls" data-theme="dark"&gt;&lt;/div&gt;</pre>
-        </article>
-
-        <article class="doc-card">
-          <h3>Showcase Elements</h3>
-          <ul class="doc-list">
-            <li><strong>Demo library:</strong> select a film, container and playback scenario. The inspector lists the tracks exposed by the active stream.</li>
-            <li><strong>Stream settings:</strong> source preset selector, source URL loader, VTT URL field, speed selector, theme/devtools switches.</li>
-            <li><strong>Live Player Status:</strong> playback state, time, quality, audio, subtitle, live/DVR indicators.</li>
-            <li><strong>Event Log:</strong> timestamped runtime stream with info/warn/error severity.</li>
-            <li><strong>Session Trace:</strong> startup, rebuffer, bitrate, dropped-frame KPIs and QoE timeline bars.</li>
-          </ul>
+          <h3 id="docs-release">Install from GitHub Releases</h3>
+          <p><a href="https://github.com/Supr-Design/Flux/releases/tag/v1.1.0">Download the v1.1.0 release assets</a>. For a bundled app, put all ten <code>flux-*-1.1.0.tgz</code> files and <code>SHA256SUMS.txt</code> in <code>vendor/flux/v1.1.0/</code>. From your app directory, run the commands below, then use the framework example above.</p>
+          <pre class="code-block">(cd vendor/flux/v1.1.0 &amp;&amp; shasum -a 256 -c SHA256SUMS.txt)
+npm install ./vendor/flux/v1.1.0/*.tgz</pre>
+          <p>For plain HTML, download the player and ui-default tarballs. Extract <code>package/dist/flux-player.umd.js</code> from the player archive and <code>package/src/styles/player.css</code> from ui-default. Serve both under <code>vendor/flux/</code> and use the Script Tag example.</p>
         </article>
 
         <article class="doc-card">
