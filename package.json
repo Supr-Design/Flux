@@ -14,6 +14,8 @@
     "build": "export PATH=$PATH:/opt/homebrew/bin:/usr/local/bin; node node_modules/.bin/tsc --build && npm run build:player:browser && cd apps/demo && ../../node_modules/.bin/vite build",
     "build:benchmark": "cd apps/benchmark-dashboard && ../../node_modules/.bin/vite build",
     "build:player:browser": "cd packages/player && ../../node_modules/.bin/vite build -c vite.config.ts && cp styles.css dist/styles.css",
+    "build:npm": "tsc --build packages/player && vite build packages/player --config packages/player/vite.config.ts --outDir ../../dist/npm --emptyOutDir && node scripts/prepare-npm.mjs",
+    "pack:npm": "npm run build:npm && npm pack ./dist/npm --pack-destination ./dist",
     "test": "node_modules/.bin/vitest run",
     "test:watch": "node_modules/.bin/vitest",
     "test:e2e": "node_modules/.bin/playwright test",
