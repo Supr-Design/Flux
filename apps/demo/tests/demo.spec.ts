@@ -101,3 +101,39 @@ test('the second ad marker triggers a real break and resumes the film', async ({
   await expect(ad).toHaveCount(0, { timeout: 10000 });
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(12.4);
 });
+
+test('recovers from a missing first HLS manifest', async ({ page }) => {
+  await page.getByRole('button', { name: /Progressive MP4/ }).click();
+  await expect(page.locator('.flux-player-video')).toHaveJSProperty('readyState', 4);
+  let attempts = 0;
+  await page.route('**/sintel/master.m3u8', route => {
+    attempts++;
+    return attempts === 1 ? route.fulfill({ status: 404 }) : route.continue();
+  });
+  await page.getByRole('button', { name: /HLS streaming/ }).click();
+  await expect.poll(() => attempts).toBeGreaterThan(1);
+  await page.locator('.flux-player-big-play').click();
+  await expect.poll(() => page.locator('.flux-player-video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.2);
+});
+
+test('buffered HLS playback continues across a brief network outage', async ({ page, context }) => {
+  const video = page.locator('.flux-player-video');
+  await page.locator('.flux-player-big-play').click();
+  const position = () => video.evaluate(el => (el as HTMLVideoElement).currentTime);
+  await expect.poll(position).toBeGreaterThan(0.1);
+  await expect.poll(() => video.evaluate(el => {
+    const { buffered, currentTime } = el as HTMLVideoElement;
+    for (let i = 0; i < buffered.length; i++) {
+      if (buffered.start(i) <= currentTime && buffered.end(i) > currentTime) return buffered.end(i) - currentTime;
+    }
+    return 0;
+  })).toBeGreaterThan(4);
+  const start = await position();
+  await context.setOffline(true);
+  try {
+    await expect.poll(position).toBeGreaterThan(start + 3);
+  } finally {
+    await context.setOffline(false);
+  }
+  await expect(video).toHaveJSProperty('paused', false);
+});

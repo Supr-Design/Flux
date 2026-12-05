@@ -214,13 +214,7 @@ export class HlsEngine implements IEngine {
         startLevel,
         maxBufferLength: manifestFastPath ? 8 : 16,
         maxMaxBufferLength: manifestFastPath ? 12 : 30,
-        // Fast-path: skip expensive text/metadata parsing for startup-focused profiles.
-        enableWebVTT: true,
-        enableIMSC1: !manifestFastPath,
-        enableCEA708Captions: !manifestFastPath,
         renderTextTracksNatively: true,
-        enableDateRangeMetadataCues: !manifestFastPath,
-        enableEmsgMetadataCues: !manifestFastPath,
         // Startup stability: keep manifest prefetching, but avoid progressive partial appends
         // that can overlap with SourceBuffer updates and trigger InvalidStateError.
         startFragPrefetch: manifestFastPath,
@@ -360,6 +354,11 @@ export class HlsEngine implements IEngine {
           return;
         }
         firstFragBuffered = true;
+        // Build a longer forward buffer once startup succeeds on safety-first streams.
+        if (rebufferSafetyBias === 'high' && this.hls) {
+          this.hls.config.maxBufferLength = 30;
+          this.hls.config.maxMaxBufferLength = 60;
+        }
         this.emit('telemetry', { name: 'first_append_completed', at: Date.now() });
         this.maybeReleaseStartupQualityCap('first_append_buffered');
       });
@@ -388,15 +387,19 @@ export class HlsEngine implements IEngine {
         }
         if (data.fatal) {
           const detail = String(data.details || '').toLowerCase();
-          const isManifestOrSegment = detail.includes('manifest') || detail.includes('frag') || detail.includes('segment');
+          const isManifestOrSegment = /^(manifest|level|frag|audioTrack|subtitleTrack)load(error|timeout)$/i.test(detail);
 
-          if (data.type === HlsCtor.ErrorTypes.NETWORK_ERROR && isManifestOrSegment && this.networkRetryCount < this.maxNetworkRetries) {
+          if (data.type === HlsCtor.ErrorTypes.NETWORK_ERROR && isManifestOrSegment && ![401, 403].includes(data.response?.code) && this.networkRetryCount < this.maxNetworkRetries) {
             this.networkRetryCount += 1;
-            this.hls!.startLoad();
+            if (detail.includes('manifest') && this.lastSource) {
+              this.hls!.loadSource(this.lastSource.src);
+            } else {
+              this.hls!.startLoad(this.video?.currentTime ?? -1);
+            }
             this.emit('error', {
               error: {
                 code: `HLS_${String(data.type)}_RETRY`,
-                message: `Recovered network issue (${this.networkRetryCount}/${this.maxNetworkRetries})`,
+                message: `Retrying network request (${this.networkRetryCount}/${this.maxNetworkRetries})`,
                 engine: this.id,
                 recoverable: true,
                 originalError: data
@@ -415,7 +418,7 @@ export class HlsEngine implements IEngine {
             this.emit('error', {
               error: {
                 code: `HLS_${String(data.type)}_RETRY`,
-                message: `Recovered media issue (${this.mediaRetryCount}/${this.maxMediaRetries})`,
+                message: `Attempting media recovery (${this.mediaRetryCount}/${this.maxMediaRetries})`,
                 engine: this.id,
                 recoverable: true,
                 originalError: data
@@ -424,12 +427,7 @@ export class HlsEngine implements IEngine {
             return;
           }
 
-          if (this.lastSource && this.networkRetryCount < this.maxNetworkRetries) {
-            this.networkRetryCount += 1;
-            this.hls!.loadSource(this.lastSource.src);
-            this.hls!.startLoad();
-            return;
-          }
+
           this.hls!.destroy();
           reject(new Error(`HLS Error: ${data.details}`));
           this.emit('error', {

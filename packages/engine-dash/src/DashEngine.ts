@@ -326,16 +326,11 @@ export class DashEngine implements IEngine {
     const isDecode = errorCode.includes('media') || errorMessage.includes('decode');
 
     if (isBufferStalled) {
-      const now = this.video?.currentTime ?? 0;
-      if (this.video) {
-        // Nudge playback head to exit transient gaps and resume playback.
-        this.video.currentTime = now + 0.05;
-        void this.video.play().catch(() => undefined);
-      }
+      // dash.js handles buffered gaps. A stall alone is insufficient evidence to seek or play.
       this.emit('error', {
         error: {
-          code: 'DASH_BUFFER_STALL_RECOVERED',
-          message: 'Buffer stall detected and playback recovery attempted',
+          code: 'DASH_BUFFER_STALL',
+          message: 'Buffer stall detected',
           engine: this.id,
           recoverable: true,
           originalError: e
@@ -350,7 +345,7 @@ export class DashEngine implements IEngine {
       this.emit('error', {
         error: {
           code: 'DASH_NETWORK_RETRY',
-          message: `Recovered network/segment issue (${this.retryCount}/${this.maxRetries})`,
+          message: `Retrying network/segment request (${this.retryCount}/${this.maxRetries})`,
           engine: this.id,
           recoverable: true,
           originalError: e
