@@ -41,26 +41,52 @@ await player.play();
 - Instance-scoped DevTools overlay with state and recent event timeline.
 - Monorepo package boundaries with export maps and dist entrypoints.
 
-## Setup
+## Use a GitHub release in your website
 
-```bash
-npm install
-npm run dev
-```
+### JavaScript app with npm and a bundler
 
-## Quick Start
+1. In your app, create a directory named `vendor/flux/v1.1.0/`. Under **Assets**, download **all ten** `flux-*-1.1.0.tgz` files and `SHA256SUMS.txt` into that directory. The player imports the other nine packages. [Flux v1.1.0 downloads](https://github.com/Supr-Design/Flux/releases/tag/v1.1.0)
+2. From the app directory containing your `package.json`, verify and install the archives together. Keep the tarballs at that path so collaborators and CI can reproduce the install.
 
-```ts
-import { createPlayer } from '@flux/player';
-import '@flux/ui-default/styles/player.css';
+   ```sh
+   (cd vendor/flux/v1.1.0 && shasum -a 256 -c SHA256SUMS.txt)
+   npm install ./vendor/flux/v1.1.0/*.tgz
+   ```
 
-const player = createPlayer('#player-container', {
-  source: {
-    src: 'https://example.com/video.m3u8',
-    poster: 'https://example.com/poster.jpg',
-  },
-  theme: 'dark',
-});
+3. In a Vite app, put the player container in `index.html` and load the JavaScript entry point.
+
+   ```html
+   <div id="player" style="width: 100%; aspect-ratio: 16 / 9"></div>
+   <script type="module" src="/src/main.js"></script>
+   ```
+
+4. In `src/main.js`, import the player and its stylesheet. This example plays the Big Buck Bunny excerpt from the Flux demo. Replace `src` with your own MP4, HLS manifest (`.m3u8`), or DASH manifest (`.mpd`). For media on another origin, enable CORS on that server.
+
+   ```js
+   import { createPlayer } from '@flux/player';
+   import '@flux/player/styles.css';
+
+   const player = createPlayer('#player', {
+     source: { src: 'https://supr-design.github.io/Flux/films/bunny/trailer.mp4' },
+     theme: 'dark'
+   });
+   ```
+
+   Start your app and click **Play**. In a component-based app, call `createPlayer` after the container mounts and `player.destroy()` when the component unmounts.
+
+### Plain HTML without npm
+
+Download `flux-player-1.1.0.tgz` and `flux-ui-default-1.1.0.tgz` from the same release. Extract `package/dist/flux-player.umd.js` from the player archive and `package/src/styles/player.css` from the UI archive. Serve both files under `vendor/flux/` in your website. Keep the license and third-party notices from the archives with your distribution.
+
+```html
+<link rel="stylesheet" href="./vendor/flux/player.css">
+<div id="player" style="width: 100%; aspect-ratio: 16 / 9"></div>
+<script src="./vendor/flux/flux-player.umd.js"></script>
+<script>
+  const player = Flux.createPlayer('#player', {
+    source: { src: 'https://supr-design.github.io/Flux/films/bunny/trailer.mp4' }
+  });
+</script>
 ```
 
 ## Fast Startup Configuration
@@ -180,6 +206,7 @@ The preview only appears once the image has loaded, so no empty box is ever show
 ## Scripts
 
 ```bash
+npm install
 npm run dev
 npm run build
 npm run typecheck
@@ -198,12 +225,6 @@ You can create local-installable tarballs for `@flux/player` and its internal `@
   - `release_name` (example: `Flux v1.1.0`)
   - optional `prerelease`
 3. Use a new tag. The workflow stamps the tarballs and internal dependency versions from that tag, builds the workspace, packs `packages/player` and all internal dependencies required by `@flux/player`, and uploads all `.tgz` files plus `SHA256SUMS.txt` to the release.
-
-Install from downloaded release artifacts:
-
-```bash
-npm i ./*.tgz
-```
 
 ## Running Tests
 
