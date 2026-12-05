@@ -73,3 +73,23 @@ test('a DRM configuration is rejected for native content and excluded from event
   expect(loading.mock.calls.at(-1)?.[0]).not.toHaveProperty('drm');
   await player.destroy();
 });
+
+test('icon configuration supports partial overrides, failed images and reset', async () => {
+  const player = createPlayer('#player', {
+    source: { src: 'film.mp4' },
+    ui: { icons: { play: '/icons/play.svg', settings: '/icons/settings.png' } }
+  });
+  const play = document.querySelector('.flux-btn-play')!;
+  const settings = document.querySelector('.flux-btn-settings')!;
+  expect(play.querySelector('img')?.getAttribute('src')).toBe('/icons/play.svg');
+  expect(document.querySelector('.flux-player-big-play img')?.getAttribute('src')).toBe('/icons/play.svg');
+  expect(document.querySelector('.flux-btn-fullscreen svg')).toBeTruthy();
+  settings.querySelector('img')!.dispatchEvent(new Event('error'));
+  expect(settings.querySelector('svg')).toBeTruthy();
+  player.setIcons({ settings: '/other.svg' });
+  expect(play.querySelector('svg')).toBeTruthy();
+  expect(settings.querySelector('img')?.getAttribute('src')).toBe('/other.svg');
+  player.setIcons({});
+  expect(settings.querySelector('svg')).toBeTruthy();
+  await player.destroy();
+});

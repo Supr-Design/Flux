@@ -499,3 +499,15 @@
 .flux-player-toolbar-group .flux-hidden {
   display: none;
 }
+
+.flux-player-icon-btn > img {
+  width: var(--flux-player-control-iconSize, 24px);
+  height: var(--flux-player-control-iconSize, 24px);
+  object-fit: contain;
+}
+.flux-player-big-play > img,
+.flux-player-replay > img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}

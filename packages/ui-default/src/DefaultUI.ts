@@ -1,4 +1,4 @@
-import { PlayerPublicCore, PlayerStateSnapshot, ToolbarConfig } from '@flux/core';
+import { PlayerIconName, PlayerIcons, PlayerPublicCore, PlayerStateSnapshot, ToolbarConfig, UIConfig } from '@flux/core';
 import { icons } from './icons';
 import { A11yHooks } from '@flux/ui-headless';
 import { applyTheme } from '@flux/theme-engine';
@@ -45,7 +45,9 @@ export class DefaultUI {
   private menuOpen = false;
   private uiPaused = true;
   private isDragging = false;
-  private uiConfig: any;
+  private uiConfig: UIConfig;
+  private iconOverrides: PlayerIcons;
+  private renderedIcons = new Map<HTMLElement, { name: PlayerIconName; url?: string }>();
 
   private cleans: Array<() => void> = [];
   private domCleans: Array<() => void> = [];
@@ -93,9 +95,10 @@ export class DefaultUI {
     }
   }
 
-  constructor(player: PlayerPublicCore, target: HTMLElement | string, uiConfig: any = {}) {
+  constructor(player: PlayerPublicCore, target: HTMLElement | string, uiConfig: UIConfig = {}) {
     this.player = player;
     this.uiConfig = uiConfig;
+    this.iconOverrides = { ...uiConfig.icons };
     
     if (typeof target === 'string') {
       const el = document.querySelector(target);
@@ -133,13 +136,15 @@ export class DefaultUI {
     // Big play
     this.bigPlay = document.createElement('div');
     this.bigPlay.className = 'flux-player-big-play';
-    this.bigPlay.innerHTML = icons.play;
+    this.bigPlay.setAttribute('aria-label', 'Play');
+    this.renderIcon(this.bigPlay, 'play');
     this.wrapper.appendChild(this.bigPlay);
     A11yHooks.makeClickable(this.bigPlay, () => this.handlePrimaryAction());
 
     this.replayBtn = document.createElement('div');
     this.replayBtn.className = 'flux-player-replay flux-hidden';
-    this.replayBtn.innerHTML = icons.replay;
+    this.replayBtn.setAttribute('aria-label', 'Replay');
+    this.renderIcon(this.replayBtn, 'replay');
     this.wrapper.appendChild(this.replayBtn);
     A11yHooks.makeClickable(this.replayBtn, () => this.replay());
 
@@ -199,8 +204,8 @@ export class DefaultUI {
     const leftGroup = document.createElement('div');
     leftGroup.className = 'flux-player-toolbar-group';
     
-    this.playBtn = this.createBtn('play', icons.play, 'Play');
-    this.muteBtn = this.createBtn('mute', icons.mute, 'Mute');
+    this.playBtn = this.createBtn('play', 'play', 'Play');
+    this.muteBtn = this.createBtn('mute', 'volume', 'Mute');
     
     this.volumeSlider = document.createElement('input');
     this.volumeSlider.type = 'range';
@@ -235,9 +240,9 @@ export class DefaultUI {
     this.liveBadge.setAttribute('aria-live', 'polite');
     this.liveBadge.setAttribute('aria-label', 'Live stream');
     
-    this.pipBtn = this.createBtn('pip', icons.pip, 'Picture in Picture');
-    this.fullscreenBtn = this.createBtn('fullscreen', icons.fullscreen, 'Fullscreen');
-    this.settingsBtn = this.createBtn('settings', icons.settings, 'Settings');
+    this.pipBtn = this.createBtn('pip', 'pip', 'Picture in Picture');
+    this.fullscreenBtn = this.createBtn('fullscreen', 'fullscreen', 'Fullscreen');
+    this.settingsBtn = this.createBtn('settings', 'settings', 'Settings');
     this.settingsBtn.setAttribute('aria-haspopup', 'menu');
     this.settingsBtn.setAttribute('aria-expanded', 'false');
 
@@ -285,10 +290,35 @@ export class DefaultUI {
     }
   }
 
-  private createBtn(id: string, icon: string, label: string) {
+  setIcons(overrides: PlayerIcons) {
+    this.iconOverrides = { ...overrides };
+    for (const [element, { name }] of this.renderedIcons) this.renderIcon(element, name);
+  }
+
+  private renderIcon(element: HTMLElement, name: PlayerIconName) {
+    const url = this.iconOverrides[name];
+    const previous = this.renderedIcons.get(element);
+    if (previous?.name === name && previous.url === url) return;
+    this.renderedIcons.set(element, { name, url });
+    if (!url) {
+      element.innerHTML = icons[name];
+      return;
+    }
+
+    const image = document.createElement('img');
+    image.alt = '';
+    image.draggable = false;
+    image.onerror = () => {
+      if (image.parentElement === element) element.innerHTML = icons[name];
+    };
+    image.src = url;
+    element.replaceChildren(image);
+  }
+
+  private createBtn(id: string, icon: PlayerIconName, label: string) {
     const btn = document.createElement('button');
     btn.className = `flux-player-icon-btn flux-btn-${id}`;
-    btn.innerHTML = icon;
+    this.renderIcon(btn, icon);
     btn.setAttribute('aria-label', label);
     return btn;
   }
@@ -351,11 +381,9 @@ export class DefaultUI {
     });
 
     this.fullscreenChangeHandler = () => {
-      if (document.fullscreenElement) {
-        this.fullscreenBtn.innerHTML = icons.fullscreenExit;
-      } else {
-        this.fullscreenBtn.innerHTML = icons.fullscreen;
-      }
+      const fullscreen = document.fullscreenElement === this.wrapper;
+      this.renderIcon(this.fullscreenBtn, fullscreen ? 'fullscreenExit' : 'fullscreen');
+      this.fullscreenBtn.setAttribute('aria-label', fullscreen ? 'Exit fullscreen' : 'Fullscreen');
     };
     this.listen(document, 'fullscreenchange', this.fullscreenChangeHandler);
 
@@ -1024,10 +1052,13 @@ export class DefaultUI {
       console.warn('[DefaultUI] Thumbnail sync failed', error);
     });
 
+    const action = state.ended && !state.error ? 'replay' : state.paused ? 'play' : 'pause';
+    this.renderIcon(this.playBtn, action);
+    const playLabel = action === 'replay' ? 'Replay' : state.paused ? 'Play' : 'Pause';
+    if (this.playBtn.ariaLabel !== playLabel) this.playBtn.ariaLabel = playLabel;
     if (state.paused) {
       if (!this.uiPaused) {
         this.uiPaused = true;
-        this.playBtn.innerHTML = icons.play;
         if (!state.error && !state.ended) {
           this.bigPlay.classList.remove('flux-hidden');
         }
@@ -1037,7 +1068,6 @@ export class DefaultUI {
     } else {
       if (this.uiPaused) {
         this.uiPaused = false;
-        this.playBtn.innerHTML = icons.pause;
         this.bigPlay.classList.add('flux-hidden');
         this.replayBtn.classList.add('flux-hidden');
         this.setControlsIdle(false);
@@ -1070,7 +1100,6 @@ export class DefaultUI {
       this.bigPlay.classList.add('flux-hidden');
       this.replayBtn.classList.remove('flux-hidden');
       this.setControlsIdle(false);
-      this.playBtn.innerHTML = icons.replay;
     } else {
       this.replayBtn.classList.add('flux-hidden');
     }
@@ -1111,11 +1140,13 @@ export class DefaultUI {
     }
 
     // Volume
+    const muteLabel = state.muted ? 'Unmute' : 'Mute';
+    if (this.muteBtn.ariaLabel !== muteLabel) this.muteBtn.ariaLabel = muteLabel;
     if (state.muted || state.volume === 0) {
-      this.muteBtn.innerHTML = icons.mute; // Can add a mute-off icon if desired
+      this.renderIcon(this.muteBtn, 'mute');
       this.volumeSlider.value = '0';
     } else {
-      this.muteBtn.innerHTML = icons.volume;
+      this.renderIcon(this.muteBtn, 'volume');
       this.volumeSlider.value = String(state.volume);
     }
   }
@@ -1220,6 +1251,7 @@ export class DefaultUI {
   }
 
   destroy() {
+    this.renderedIcons.clear();
     this.thumbnailFetchAbort?.abort();
     this.cleans.forEach(c => c());
     this.domCleans.forEach(c => c());

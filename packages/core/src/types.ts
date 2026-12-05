@@ -43,7 +43,12 @@ export interface ToolbarConfig {
   }>;
 }
 
+export type PlayerIconName = 'play' | 'pause' | 'replay' | 'volume' | 'mute' | 'settings' | 'pip' | 'fullscreen' | 'fullscreenExit';
+/** Image URLs for built-in controls. Unspecified icons use the default artwork. */
+export type PlayerIcons = Partial<Record<PlayerIconName, string>>;
+
 export interface UIConfig {
+  icons?: PlayerIcons;
   toolbar?: ToolbarConfig;
   headless?: boolean;
   target?: string | HTMLElement;
@@ -198,6 +203,7 @@ export interface PlayerInstance {
   setVolume(volume: number): void;
   setMuted(muted: boolean): void;
   setPlaybackRate(rate: number): void;
+  setIcons(icons: PlayerIcons): void;
   setToolbar(toolbar: ToolbarConfig): void;
   setTheme(theme: string | ThemeOverrideConfig): void;
   setQuality(level: string | number | "auto"): void;
