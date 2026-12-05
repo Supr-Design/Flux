@@ -318,9 +318,9 @@ const player = createPlayer('#player', {
 
         <article class="doc-card full">
           <h3 id="docs-icons">Change the play button and other icons</h3>
-          <p><strong>Version:</strong> Custom icons work in the source build behind this studio. The published npm package and tagged source ZIP for v1.1.0 support themes and toolbar changes, but do not include <code>ui.icons</code> or <code>setIcons()</code>. To preview the feature here, open <strong>Player lab → Theme → Play and pause icons → Outline</strong>, then play and pause the film.</p>
+          <p><strong>Version:</strong> Custom icons are available in Flux v1.2.0. To preview the feature here, open <strong>Player lab → Theme → Play and pause icons → Outline</strong>, then play and pause the film.</p>
           <ol class="guide-steps">
-            <li><strong>Use a build with icon support.</strong> If you have this checkout, run <code>npm ci</code> and <code>npm run pack:npm</code> in its root folder. Copy the generated <code>.tgz</code> file from <code>dist/</code> into a <code>vendor/</code> folder in your demo app. In the app’s terminal, run <code>npm install ./vendor/supr-design-flux-player-1.1.0.tgz</code> and restart Vite. The imports in <code>main.js</code> stay the same.</li>
+            <li><strong>Install the version with icon support.</strong> In your app’s terminal, run <code>npm install @supr-design/flux-player@^1.2.0</code> and restart Vite. Keep your existing imports in <code>main.js</code>.</li>
             <li><strong>Add two pictures.</strong> Create <code>public/icons/</code> in your app and put <code>play.svg</code> and <code>pause.svg</code> there. You can start with the studio’s <a href="./icons/outline-play.svg" download="play.svg">play icon</a> and <a href="./icons/outline-pause.svg" download="pause.svg">pause icon</a>. Vite serves files inside <code>public</code> at the site address, so the URL begins with <code>./icons/</code>.</li>
             <li><strong>Tell Flux which pictures to use.</strong> Add <code>ui</code> alongside <code>source</code> and <code>theme</code> in your existing configuration. Here is the full call to replace in <code>main.js</code>; keep your imports above it.
               <pre class="code-block">const player = createPlayer('#player', {
@@ -341,7 +341,7 @@ const player = createPlayer('#player', {
 
         <article class="doc-card full">
           <h3 id="docs-toolbar">Choose which toolbar buttons appear</h3>
-          <p>Use this with the published v1.1.0 package or the source build. After the player is created, paste this in <code>main.js</code>. It hides picture in picture and adds a button that skips ahead ten seconds.</p>
+          <p>Use this with the published v1.2.0 package or the source build. After the player is created, paste this in <code>main.js</code>. It hides picture in picture and adds a button that skips ahead ten seconds.</p>
           <pre class="code-block">player.setToolbar({
   hidden: ['pip'],
   buttons: [{
@@ -354,8 +354,8 @@ const player = createPlayer('#player', {
 
         <article class="doc-card full">
           <h3 id="docs-source">Build from source</h3>
-          <p>Use the tagged source to build the same player as v1.1.0 or to make your own changes. Download and extract the <a href="https://github.com/Supr-Design/Flux/archive/refs/tags/v1.1.0.zip">v1.1.0 source ZIP</a>, or clone the tag with Git.</p>
-          <pre class="code-block">git clone --branch v1.1.0 --depth 1 https://github.com/Supr-Design/Flux.git</pre>
+          <p>Use the tagged source to build the same player as v1.2.0 or to make your own changes. Download and extract the <a href="https://github.com/Supr-Design/Flux/archive/refs/tags/v1.2.0.zip">v1.2.0 source ZIP</a>, or clone the tag with Git.</p>
+          <pre class="code-block">git clone --branch v1.2.0 --depth 1 https://github.com/Supr-Design/Flux.git</pre>
           <p>Open a terminal in the extracted or cloned folder containing <code>package-lock.json</code>. With Node.js 22.12+ and npm installed, run these commands in a Bash-compatible shell.</p>
           <pre class="code-block">npm ci
 npm run build</pre>
@@ -372,7 +372,7 @@ npm run build</pre>
 &lt;/script&gt;</pre>
           <h4>React, Svelte or another bundled app</h4>
           <p>From the Flux checkout, package the build into an empty output directory.</p>
-          <pre class="code-block">bash scripts/pack-release.sh v1.1.0 release-artifacts</pre>
+          <pre class="code-block">bash scripts/pack-release.sh v1.2.0 release-artifacts</pre>
           <p>Copy the resulting <code>release-artifacts</code> directory into your app beside its <code>package.json</code>. From that app directory, run:</p>
           <pre class="code-block">(cd release-artifacts &amp;&amp; shasum -a 256 -c SHA256SUMS.txt)
 npm install ./release-artifacts/*.tgz</pre>
@@ -485,9 +485,9 @@ await player.load({ src: 'https://example.com/live.mpd' });</pre>
 
         <article class="doc-card full">
           <h3 id="docs-release">Install from GitHub Releases</h3>
-          <p><a href="https://github.com/Supr-Design/Flux/releases/tag/v1.1.0">Download the v1.1.0 release assets</a>. For a bundled app, put all ten <code>flux-*-1.1.0.tgz</code> files and <code>SHA256SUMS.txt</code> in <code>vendor/flux/v1.1.0/</code>. From your app directory, run the commands below, then use the framework example above.</p>
-          <pre class="code-block">(cd vendor/flux/v1.1.0 &amp;&amp; shasum -a 256 -c SHA256SUMS.txt)
-npm install ./vendor/flux/v1.1.0/*.tgz</pre>
+          <p><a href="https://github.com/Supr-Design/Flux/releases/tag/v1.2.0">Download the v1.2.0 release assets</a>. For a bundled app, put all ten <code>flux-*-1.2.0.tgz</code> files and <code>SHA256SUMS.txt</code> in <code>vendor/flux/v1.2.0/</code>. From your app directory, run the commands below, then use the framework example above.</p>
+          <pre class="code-block">(cd vendor/flux/v1.2.0 &amp;&amp; shasum -a 256 -c SHA256SUMS.txt)
+npm install ./vendor/flux/v1.2.0/*.tgz</pre>
           <p>For plain HTML, download the player and ui-default tarballs. Extract <code>package/dist/flux-player.umd.js</code> from the player archive and <code>package/src/styles/player.css</code> from ui-default. Serve both under <code>vendor/flux/</code> and use the Script Tag example.</p>
         </article>
 
@@ -526,13 +526,13 @@ npm install ./vendor/flux/v1.1.0/*.tgz</pre>
             <div><dt><code>setAudioTrack(trackId)</code></dt><dd>Switch to an ID from getState().availableAudioTracks.</dd></div>
             <div><dt><code>setSubtitle(trackId)</code></dt><dd>Pass an ID from getState().availableSubtitles. Pass null to turn captions off.</dd></div>
             <div><dt><code>setTheme(theme)</code></dt><dd>Apply &#x27;dark&#x27;, &#x27;light&#x27; or a theme object with a base preset and token overrides.</dd></div>
-            <div><dt><code>setIcons(overrides)</code></dt><dd>Replace the default UI’s icon overrides with image URLs. For example, pass { play: '/icons/play.svg' }. Pass {} to restore all defaults. Available in source builds after v1.1.0.</dd></div>
+            <div><dt><code>setIcons(overrides)</code></dt><dd>Replace the default UI’s icon overrides with image URLs. For example, pass { play: '/icons/play.svg' }. Pass {} to restore all defaults. Available since v1.2.0.</dd></div>
             <div><dt><code>setToolbar(config)</code></dt><dd>Customize the default UI during playback. Pass hidden and buttons arrays, or {} to restore the standard toolbar.</dd></div>
           </dl>
           <h4>State, events and diagnostics</h4>
           <dl class="method-list">
             <div><dt><code>getState()</code></dt><dd>Return a playback snapshot including status, currentTime, buffered ranges and available tracks.</dd></div>
-            <div><dt><code>getStats()</code></dt><dd>Return the same playback snapshot shape as getState() in v1.1.0.</dd></div>
+            <div><dt><code>getStats()</code></dt><dd>Return the same playback snapshot shape as getState() in v1.2.0.</dd></div>
             <div><dt><code>on(event, callback)</code></dt><dd>Subscribe to an event such as playing, waiting or error. The return value is an unsubscribe function.</dd></div>
             <div><dt><code>getStartupMetrics()</code></dt><dd>Return startup timing, rebuffer counts and durations, and bitrate history. First-frame timing becomes available after a frame is observed.</dd></div>
             <div><dt><code>printStartupReport()</code></dt><dd>Print a startup timing report to the browser console.</dd></div>

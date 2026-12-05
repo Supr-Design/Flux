@@ -71,27 +71,27 @@ await player.play();
 ## Build the standalone npm package
 
 From the checkout, run `npm ci` and `npm run pack:npm`. The latter builds the
-browser player and writes `dist/supr-design-flux-player-1.1.0.tgz`. Copy the
+browser player and writes `dist/supr-design-flux-player-1.2.0.tgz`. Copy the
 tarball into your app's `vendor/` directory and install it from the app root:
 
 ```sh
-npm install ./vendor/supr-design-flux-player-1.1.0.tgz
+npm install ./vendor/supr-design-flux-player-1.2.0.tgz
 ```
 
 This tarball contains the streaming engines, stylesheet, TypeScript declarations
-and license notices. The existing v1.1.0 GitHub release assets use the
+and license notices. The existing v1.2.0 GitHub release assets use the
 `@flux/player` import described below.
 
 ## Use a GitHub release in your website
 
 ### JavaScript app with npm and a bundler
 
-1. In your app, create a directory named `vendor/flux/v1.1.0/`. Under **Assets**, download **all ten** `flux-*-1.1.0.tgz` files and `SHA256SUMS.txt` into that directory. The player imports the other nine packages. [Flux v1.1.0 downloads](https://github.com/Supr-Design/Flux/releases/tag/v1.1.0)
+1. In your app, create a directory named `vendor/flux/v1.2.0/`. Under **Assets**, download **all ten** `flux-*-1.2.0.tgz` files and `SHA256SUMS.txt` into that directory. The player imports the other nine packages. [Flux v1.2.0 downloads](https://github.com/Supr-Design/Flux/releases/tag/v1.2.0)
 2. From the app directory containing your `package.json`, verify and install the archives together. Keep the tarballs at that path so collaborators and CI can reproduce the install.
 
    ```sh
-   (cd vendor/flux/v1.1.0 && shasum -a 256 -c SHA256SUMS.txt)
-   npm install ./vendor/flux/v1.1.0/*.tgz
+   (cd vendor/flux/v1.2.0 && shasum -a 256 -c SHA256SUMS.txt)
+   npm install ./vendor/flux/v1.2.0/*.tgz
    ```
 
 3. In a Vite app, put the player container in `index.html` and load the JavaScript entry point.
@@ -117,7 +117,7 @@ and license notices. The existing v1.1.0 GitHub release assets use the
 
 ### Plain HTML without npm
 
-Download `flux-player-1.1.0.tgz` and `flux-ui-default-1.1.0.tgz` from the same release. Extract `package/dist/flux-player.umd.js` from the player archive and `package/src/styles/player.css` from the UI archive. Serve both files under `vendor/flux/` in your website. Keep the license and third-party notices from the archives with your distribution.
+Download `flux-player-1.2.0.tgz` and `flux-ui-default-1.2.0.tgz` from the same release. Extract `package/dist/flux-player.umd.js` from the player archive and `package/src/styles/player.css` from the UI archive. Serve both files under `vendor/flux/` in your website. Keep the license and third-party notices from the archives with your distribution.
 
 ```html
 <link rel="stylesheet" href="./vendor/flux/player.css">
@@ -262,8 +262,8 @@ You can create local-installable tarballs for `@flux/player` and its internal `@
 
 1. Open GitHub Actions and run `Release Player Bundle Tarballs`.
 2. Provide:
-  - `tag_name` (example: `v1.1.0`)
-  - `release_name` (example: `Flux v1.1.0`)
+  - `tag_name` (example: `v1.2.0`)
+  - `release_name` (example: `Flux v1.2.0`)
   - optional `prerelease`
 3. Use a new tag. The workflow stamps the tarballs and internal dependency versions from that tag, builds the workspace, packs `packages/player` and all internal dependencies required by `@flux/player`, and uploads all `.tgz` files plus `SHA256SUMS.txt` to the release.
 
@@ -311,7 +311,7 @@ player.setToolbar({
 
 ### Custom control icons
 
-Available in source builds after v1.1.0. Set `ui.icons` to a map of image URLs
+Available since v1.2.0. Set `ui.icons` to a map of image URLs
 when you create a player. SVG, PNG and other browser-supported images work.
 Relative URLs resolve against the page. Each player has its own overrides.
 
