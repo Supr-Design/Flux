@@ -463,3 +463,29 @@ document.addEventListener('DOMContentLoaded', () => {
   pulsePanel(logCard);
   pulsePanel(traceCard);
 });
+
+const toolTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('.tool-tabs [role="tab"]'));
+function selectTool(selected: HTMLButtonElement) {
+  for (const tab of toolTabs) {
+    const active = tab === selected;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    document.getElementById(tab.getAttribute('aria-controls')!)!.hidden = !active;
+  }
+}
+toolTabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => selectTool(tab));
+  tab.addEventListener('keydown', event => {
+    const last = toolTabs.length - 1;
+    const positions: Record<string, number> = {
+      ArrowLeft: (index + last) % toolTabs.length,
+      ArrowRight: (index + 1) % toolTabs.length,
+      Home: 0, End: last
+    };
+    const next = positions[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    selectTool(toolTabs[next]);
+    toolTabs[next].focus();
+  });
+});

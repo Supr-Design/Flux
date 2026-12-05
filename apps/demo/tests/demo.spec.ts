@@ -25,6 +25,7 @@ test('pre-roll finishes before the film starts', async ({ page }) => {
 });
 
 test('opens developer tools and framework documentation', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Analytics' }).click();
   await page.getByLabel('DevTools overlay').check();
   await expect(page.locator('.flux-devtools-overlay')).toBeVisible();
   await page.getByRole('button', { name: 'Documentation' }).click();
@@ -122,7 +123,7 @@ test('changes skin and toolbar while the film is playing', async ({ page }) => {
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThan(1);
   await page.locator('.flux-player-big-play').click();
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
-  await page.getByText('Customize controls', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Theme' }).click();
   await page.getByLabel('Player accent').fill('#ff8800');
   await expect(page.locator('.flux-player-wrapper')).toHaveCSS('--flux-player-colors-brandPrimary', '#ff8800');
   await page.getByLabel('Toolbar', { exact: true }).selectOption('compact');

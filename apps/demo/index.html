@@ -10,71 +10,87 @@
   <header class="mast"><div class="mast-inner"><a class="brand" href="./" aria-label="Flux home"><i aria-hidden="true">≋</i> Flux</a><nav class="tab-switcher" aria-label="Demo navigation"><button id="tabShowcase" class="tab-btn active">Player lab</button><button id="tabDocs" class="tab-btn">Documentation</button></nav></div></header>
   <main class="shell">
     <section id="showcasePanel" class="tab-panel">
-      <header class="intro"><h1>Playback studio<span>.</span></h1><p>Switch tracks, compare codecs and test protected playback with Blender open films.</p></header>
-      <section class="stage" aria-label="Playback demo"><div class="demonstration"><div class="screen"><div id="player" class="player-container"></div><div class="caption"><strong id="filmTitle">Sintel</strong><span id="filmMeta">Blender Foundation · Trailer</span></div></div>
-    <section class="workbench" aria-label="Selected demonstration">
-      <div><h2 id="demoTitle">HLS streaming</h2><p id="demoGuide"></p><output id="sessionSignal" aria-live="polite"></output></div>
-      <div class="selectors">
-        <label>Video quality<select id="qualityChoice"></select></label>
-        <label>Audio track<select id="audioChoice"></select></label>
-        <label>Captions<select id="captionChoice"></select></label>
-        <label>Decoded picture<output id="picture">Waiting for frames</output></label>
-      </div>
-      <details class="playback-help"><summary>Playback controls and keyboard shortcuts</summary>
-        <p>With the player focused, press Space or K to play or pause, ← or → to seek five seconds, M to mute, C to toggle captions, and F for fullscreen. Open Settings for speed, audio, captions and quality. The player shows replay at the end and picture-in-picture on compatible devices.</p>
-      </details>
-    </section>
-    </div>
-      <aside class="library"><h2>Demo library</h2>
-        <div id="examples"></div>
-      </aside></section>
-    <section class="layout">
-      <div class="left-col" style="display:grid; gap:1rem;">
-        <article class="card" id="controlCard">
-          <h2>Stream settings</h2>
-          <p>Use a sample or enter your own stream URL.</p>
-          <div class="control-grid">
-            <div class="field">
-              <label for="presetSelect">Source Preset</label>
-              <select id="presetSelect"></select>
+      <header class="intro">
+        <h1>Playback studio<span>.</span></h1>
+        <p>Switch tracks, compare codecs and test protected playback with Blender open films.</p>
+      </header>
+      <section class="stage" aria-label="Playback demo">
+        <div class="screen">
+          <div id="player" class="player-container"></div>
+          <div class="caption">
+            <strong id="filmTitle">Sintel</strong><span id="filmMeta">Blender Foundation · Trailer</span>
+          </div>
+        </div>
+        <aside class="inspector" aria-label="Player tools">
+          <div class="tool-tabs" role="tablist" aria-label="Player tools">
+            <button role="tab" id="tool-library" aria-controls="pane-library" aria-selected="true" tabindex="0">
+              Library</button
+            ><button role="tab" id="tool-theme" aria-controls="pane-theme" aria-selected="false" tabindex="-1">Theme</button
+            ><button role="tab" id="tool-analytics" aria-controls="pane-analytics" aria-selected="false" tabindex="-1">
+              Analytics</button
+            ><button role="tab" id="tool-stream" aria-controls="pane-stream" aria-selected="false" tabindex="-1">
+              Source
+            </button>
+          </div>
+          <section class="tool-pane" role="tabpanel" id="pane-library" aria-labelledby="tool-library" tabindex="0">
+            <div class="library">
+              <h2>Demo library</h2>
+              <div id="examples"></div>
             </div>
-            <div class="field">
-              <label for="sourceUrl">Source Loader</label>
-              <div class="input-row">
-                <input type="text" id="sourceUrl" placeholder="Paste stream URL" />
-                <button class="btn btn-ghost" id="loadBtn">Load Source</button>
+          </section>
+          <section class="tool-pane" role="tabpanel" id="pane-theme" aria-labelledby="tool-theme" tabindex="0" hidden>
+            <div class="card">
+              <h2>Player appearance</h2>
+              <div class="toggle-row">
+                <div class="toggle-meta">
+                  <span class="toggle-title">Light Theme</span>
+                  <span class="toggle-hint">Switch dark / light skin instantly</span>
+                </div>
+                <label class="switch">
+                  <input aria-label="Light theme" type="checkbox" id="themeToggle" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="protection">
+                <label for="accent">Player accent</label><input type="color" id="accent" value="#2563eb" />
+                <label for="layout">Toolbar</label
+                ><select id="layout">
+                  <option value="full">Standard</option>
+                  <option value="compact">Compact with +10s button</option>
+                </select>
               </div>
             </div>
-            <div class="field">
-              <label for="vttUrl">Thumbnail Track (VTT)</label>
-              <input type="text" id="vttUrl" placeholder="Optional VTT URL" />
-            </div>
-            <div class="field">
-              <label for="speedSelect">Playback Speed</label>
-              <select id="speedSelect">
-                <option value="0.5">0.5x</option>
-                <option value="0.75">0.75x</option>
-                <option value="1" selected>1x</option>
-                <option value="1.25">1.25x</option>
-                <option value="1.5">1.5x</option>
-                <option value="2">2x</option>
-              </select>
-            </div>
-            <details class="protection"><summary>Customize controls</summary>
-              <label for="accent">Player accent</label><input type="color" id="accent" value="#2563eb">
-              <label for="layout">Toolbar</label><select id="layout"><option value="full">Standard</option><option value="compact">Compact with +10s button</option></select>
-            </details>
-            <details class="protection"><summary>DASH content protection</summary><label for="system">Key system</label><select id="system"><option value="com.widevine.alpha">Widevine</option><option value="com.microsoft.playready">PlayReady</option></select><label for="licenseUrl">License server URL</label><input type="url" id="licenseUrl" placeholder="https://" autocomplete="off"><small>Applies to custom DASH streams. Use a client-accessible HTTPS endpoint.</small></details>
-            <div class="toggle-row">
-              <div class="toggle-meta">
-                <span class="toggle-title">Light Theme</span>
-                <span class="toggle-hint">Switch dark / light skin instantly</span>
+          </section>
+          <section
+            class="tool-pane"
+            role="tabpanel"
+            id="pane-analytics"
+            aria-labelledby="tool-analytics"
+            tabindex="0"
+            hidden
+          >
+            <article class="card" id="traceCard">
+              <h2>Session Trace</h2>
+              <p>QoE timeline and runtime health snapshot for this playback session.</p>
+              <div class="trace-header">
+                <div class="kpi">
+                  <span class="kpi-label">Startup</span><span class="kpi-value" id="kpiStartup">n/a</span>
+                </div>
+                <div class="kpi">
+                  <span class="kpi-label">Rebuffers</span><span class="kpi-value" id="kpiRebuffers">0</span>
+                </div>
+                <div class="kpi">
+                  <span class="kpi-label">Bitrate</span><span class="kpi-value" id="kpiBitrate">n/a</span>
+                </div>
+                <div class="kpi">
+                  <span class="kpi-label">Dropped Frames</span><span class="kpi-value" id="kpiDropped">n/a</span>
+                </div>
               </div>
-              <label class="switch">
-                <input aria-label="Light theme" type="checkbox" id="themeToggle" />
-                <span class="slider"></span>
-              </label>
-            </div>
+              <div id="traceChart" class="chart" aria-label="QoE timeline chart"></div>
+              <div class="trace-footnote" id="traceFootnote">
+                Observing startup, rebuffering and bitrate transitions in real time.
+              </div>
+            </article>
             <div class="toggle-row">
               <div class="toggle-meta">
                 <span class="toggle-title">DevTools Overlay</span>
@@ -85,63 +101,115 @@
                 <span class="slider"></span>
               </label>
             </div>
-          </div>
-        </article>
+            <article class="card" id="statusCard">
+              <h2>Live Player Status</h2>
+              <p>Current playback and stream metadata exposed by player state.</p>
+              <div class="status-grid">
+                <div class="status-item">
+                  <span class="status-label">Playback State</span>
+                  <span id="statusPlayback" class="status-pill state-idle">idle</span>
+                </div>
+                <div class="status-item">
+                  <span class="status-label">Time</span>
+                  <span id="statusTime" class="status-value">0:00 / 0:00</span>
+                </div>
+                <div class="status-item">
+                  <span class="status-label">Quality</span>
+                  <span id="statusQuality" class="status-value">auto</span>
+                </div>
+                <div class="status-item">
+                  <span class="status-label">Audio Track</span>
+                  <span id="statusAudio" class="status-value">n/a</span>
+                </div>
+                <div class="status-item">
+                  <span class="status-label">Subtitle</span>
+                  <span id="statusSubtitle" class="status-value">off</span>
+                </div>
+                <div class="status-item">
+                  <span class="status-label">Live / DVR</span>
+                  <span id="statusLive" class="status-value">VOD</span>
+                </div>
+              </div>
+              <details>
+                <summary>Inspect player state</summary>
+                <pre id="stateDump" class="json-dump"></pre>
+              </details>
+            </article>
 
-        <article class="card" id="traceCard">
-          <h2>Session Trace</h2>
-          <p>QoE timeline and runtime health snapshot for this playback session.</p>
-          <div class="trace-header">
-            <div class="kpi"><span class="kpi-label">Startup</span><span class="kpi-value" id="kpiStartup">n/a</span></div>
-            <div class="kpi"><span class="kpi-label">Rebuffers</span><span class="kpi-value" id="kpiRebuffers">0</span></div>
-            <div class="kpi"><span class="kpi-label">Bitrate</span><span class="kpi-value" id="kpiBitrate">n/a</span></div>
-            <div class="kpi"><span class="kpi-label">Dropped Frames</span><span class="kpi-value" id="kpiDropped">n/a</span></div>
+            <article class="card" id="logCard">
+              <h2>Event Log</h2>
+              <p>Timestamped runtime events with severity-aware coloring.</p>
+              <ul id="eventLog" class="event-list"></ul>
+            </article>
+          </section>
+          <section class="tool-pane" role="tabpanel" id="pane-stream" aria-labelledby="tool-stream" tabindex="0" hidden>
+            <article class="card" id="controlCard">
+              <h2>Stream settings</h2>
+              <p>Use a sample or enter your own stream URL.</p>
+              <div class="control-grid">
+                <div class="field">
+                  <label for="presetSelect">Source Preset</label>
+                  <select id="presetSelect"></select>
+                </div>
+                <div class="field">
+                  <label for="sourceUrl">Source Loader</label>
+                  <div class="input-row">
+                    <input type="text" id="sourceUrl" placeholder="Paste stream URL" />
+                    <button class="btn btn-ghost" id="loadBtn">Load Source</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="vttUrl">Thumbnail Track (VTT)</label>
+                  <input type="text" id="vttUrl" placeholder="Optional VTT URL" />
+                </div>
+                <div class="field">
+                  <label for="speedSelect">Playback Speed</label>
+                  <select id="speedSelect">
+                    <option value="0.5">0.5x</option>
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2x</option>
+                  </select>
+                </div>
+                <details class="protection">
+                  <summary>DASH content protection</summary>
+                  <label for="system">Key system</label
+                  ><select id="system">
+                    <option value="com.widevine.alpha">Widevine</option>
+                    <option value="com.microsoft.playready">PlayReady</option></select
+                  ><label for="licenseUrl">License server URL</label
+                  ><input type="url" id="licenseUrl" placeholder="https://" autocomplete="off" /><small
+                    >Applies to custom DASH streams. Use a client-accessible HTTPS endpoint.</small
+                  >
+                </details>
+              </div>
+            </article>
+          </section>
+        </aside>
+        <section class="workbench" aria-label="Selected demonstration">
+          <div>
+            <h2 id="demoTitle">HLS streaming</h2>
+            <p id="demoGuide"></p>
+            <output id="sessionSignal" aria-live="polite"></output>
           </div>
-          <div id="traceChart" class="chart" aria-label="QoE timeline chart"></div>
-          <div class="trace-footnote" id="traceFootnote">Observing startup, rebuffering and bitrate transitions in real time.</div>
-        </article>
-      </div>
-
-      <div class="right-col" style="display:grid; gap:1rem;">
-        <article class="card" id="statusCard">
-          <h2>Live Player Status</h2>
-          <p>Current playback and stream metadata exposed by player state.</p>
-          <div class="status-grid">
-            <div class="status-item">
-              <span class="status-label">Playback State</span>
-              <span id="statusPlayback" class="status-pill state-idle">idle</span>
-            </div>
-            <div class="status-item">
-              <span class="status-label">Time</span>
-              <span id="statusTime" class="status-value">0:00 / 0:00</span>
-            </div>
-            <div class="status-item">
-              <span class="status-label">Quality</span>
-              <span id="statusQuality" class="status-value">auto</span>
-            </div>
-            <div class="status-item">
-              <span class="status-label">Audio Track</span>
-              <span id="statusAudio" class="status-value">n/a</span>
-            </div>
-            <div class="status-item">
-              <span class="status-label">Subtitle</span>
-              <span id="statusSubtitle" class="status-value">off</span>
-            </div>
-            <div class="status-item">
-              <span class="status-label">Live / DVR</span>
-              <span id="statusLive" class="status-value">VOD</span>
-            </div>
+          <div class="selectors">
+            <label>Video quality<select id="qualityChoice"></select></label>
+            <label>Audio track<select id="audioChoice"></select></label>
+            <label>Captions<select id="captionChoice"></select></label>
+            <label>Decoded picture<output id="picture">Waiting for frames</output></label>
           </div>
-          <details><summary>Inspect player state</summary><pre id="stateDump" class="json-dump"></pre></details>
-        </article>
-
-        <article class="card" id="logCard">
-          <h2>Event Log</h2>
-          <p>Timestamped runtime events with severity-aware coloring.</p>
-          <ul id="eventLog" class="event-list"></ul>
-        </article>
-      </div>
-    </section>
+          <details class="playback-help">
+            <summary>Playback controls and keyboard shortcuts</summary>
+            <p>
+              With the player focused, press Space or K to play or pause, ← or → to seek five seconds, M to mute, C to
+              toggle captions, and F for fullscreen. Open Settings for speed, audio, captions and quality. The player shows
+              replay at the end and picture-in-picture on compatible devices.
+            </p>
+          </details>
+        </section>
+      </section>
     </section>
 
     <section id="docsPanel" class="tab-panel" hidden>
