@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag (example: v0.1.0)"
+        description: "Release tag (example: v1.1.0)"
         required: true
         type: string
       release_name:
@@ -20,18 +20,33 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ inputs.tag_name }}
+  cancel-in-progress: false
+
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+
+      - name: Require a new release tag
+        env:
+          RELEASE_TAG: ${{ inputs.tag_name }}
+        run: |
+          git check-ref-format "refs/tags/$RELEASE_TAG"
+          existing=$(git ls-remote --refs origin "refs/tags/$RELEASE_TAG")
+          if [[ -n "$existing" ]]; then
+            echo "This release tag already exists" >&2
+            exit 1
+          fi
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -40,62 +55,33 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Build workspace
-        run: npm run build
+      - run: npm run lint
+      - run: npm test
 
-      - name: Pack @flux/player + internal dependencies
-        shell: bash
+      - name: Build player distribution
         run: |
-          set -euo pipefail
+          if ! npm run build:player:browser > "$RUNNER_TEMP/player-build.log" 2>&1; then
+            tail -c 6000 "$RUNNER_TEMP/player-build.log"
+            exit 1
+          fi
 
-          mkdir -p release-artifacts
+      - name: Pack and checksum versioned tarballs
+        env:
+          RELEASE_TAG: ${{ inputs.tag_name }}
+        run: bash scripts/pack-release.sh "$RELEASE_TAG" release-artifacts
 
-          # Collect internal dependencies declared by @flux/player.
-          mapfile -t INTERNAL_DEPS < <(
-            node -e "
-              const pkg = require('./packages/player/package.json');
-              const deps = Object.keys(pkg.dependencies || {})
-                .filter((name) => name.startsWith('@flux/'))
-                .filter((name) => name !== '@flux/player');
-              for (const dep of deps) console.log(dep);
-            "
-          )
-
-          # Pack each internal dependency first, then player.
-          for dep in "${INTERNAL_DEPS[@]}"; do
-            dep_dir="packages/${dep#@flux/}"
-            if [[ -f "$dep_dir/package.json" ]]; then
-              echo "Packing $dep ($dep_dir)"
-              (
-                cd "$dep_dir"
-                npm pack --pack-destination ../../release-artifacts
-              )
-            else
-              echo "Skipping $dep (no local package dir found)"
-            fi
-          done
-
-          echo "Packing @flux/player (packages/player)"
-          (
-            cd packages/player
-            npm pack --pack-destination ../../release-artifacts
-          )
-
-          cd release-artifacts
-          shasum -a 256 *.tgz > SHA256SUMS.txt
-
-          {
-            echo "# Flux Player Bundle Tarballs"
-            echo
-            echo "Install locally from release artifacts (player + internal packages):"
-            echo
-            echo '```bash'
-            echo 'npm i ./*.tgz'
-            echo '```'
-            echo
-            echo "Generated artifacts:"
-            ls -1 *.tgz | sed 's/^/- /'
-          } > RELEASE_ASSETS.md
+      - name: Verify installation from release assets
+        run: |
+          consumer=$(mktemp -d)
+          cd "$consumer"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/release-artifacts/*.tgz
+          echo '<script type="module" src="./main.js"></script>' > index.html
+          echo "import {createPlayer} from '@flux/player'; import '@flux/player/styles.css'; window.createPlayer = createPlayer;" > main.js
+          if ! "$GITHUB_WORKSPACE/node_modules/.bin/vite" build > "$RUNNER_TEMP/consumer-build.log" 2>&1; then
+            tail -c 6000 "$RUNNER_TEMP/consumer-build.log"
+            exit 1
+          fi
 
       - name: Create GitHub Release with package bundle
         uses: softprops/action-gh-release@v2
@@ -105,7 +91,10 @@ jobs:
           prerelease: ${{ inputs.prerelease }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
-          body_path: release-artifacts/RELEASE_ASSETS.md
+          fail_on_unmatched_files: true
+          body: |
+            Download the ten package tarballs and SHA256SUMS.txt into one directory.
+            Verify them with `shasum -a 256 -c SHA256SUMS.txt`, then install with `npm install ./*.tgz`.
           files: |
             release-artifacts/*.tgz
             release-artifacts/SHA256SUMS.txt

@@ -194,10 +194,10 @@ You can create local-installable tarballs for `@flux/player` and its internal `@
 
 1. Open GitHub Actions and run `Release Player Bundle Tarballs`.
 2. Provide:
-  - `tag_name` (example: `v0.1.0`)
-  - `release_name` (example: `Flux v0.1.0`)
+  - `tag_name` (example: `v1.1.0`)
+  - `release_name` (example: `Flux v1.1.0`)
   - optional `prerelease`
-3. The workflow builds the workspace, packs `packages/player` and all internal dependencies required by `@flux/player`, and uploads all `.tgz` files plus `SHA256SUMS.txt` to the release.
+3. Use a new tag. The workflow stamps the tarballs and internal dependency versions from that tag, builds the workspace, packs `packages/player` and all internal dependencies required by `@flux/player`, and uploads all `.tgz` files plus `SHA256SUMS.txt` to the release.
 
 Install from downloaded release artifacts:
 
