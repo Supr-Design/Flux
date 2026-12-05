@@ -619,3 +619,27 @@ footer p {
 @media (max-width: 640px) {
   .method-list > div { grid-template-columns: 1fr; }
 }
+
+#docsPanel pre,
+#docsPanel code,
+#docsPanel kbd {
+  font-family: "IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  font-variant-ligatures: none;
+  letter-spacing: normal;
+}
+#docsPanel pre {
+  font-size: 14px;
+  line-height: 1.6;
+  tab-size: 2;
+  max-width: 100%;
+}
+#docsPanel :not(pre) > code {
+  font-size: .92em;
+  background: #e9ede3;
+  border-radius: 3px;
+  padding: .08em .25em;
+  overflow-wrap: anywhere;
+}
+.guide-steps { padding-inline-start: 1.6em; }
+.guide-steps > li { padding-inline-start: .4em; margin-block: .9em; max-width: 80ch; }
+.guide-steps > li::marker { font-weight: 650; }

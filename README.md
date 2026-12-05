@@ -308,3 +308,29 @@ player.setToolbar({
   }]
 });
 ```
+
+### Custom control icons
+
+Available in source builds after v1.1.0. Set `ui.icons` to a map of image URLs
+when you create a player. SVG, PNG and other browser-supported images work.
+Relative URLs resolve against the page. Each player has its own overrides.
+
+```js
+const player = createPlayer('#player', {
+  source: { src: '/films/movie.mp4' },
+  ui: {
+    icons: {
+      play: '/icons/play.svg',
+      pause: '/icons/pause.svg',
+      settings: '/icons/settings.svg'
+    }
+  }
+});
+```
+
+Supported keys are `play`, `pause`, `replay`, `volume` (sound on), `mute`
+(sound off), `pip`, `settings`, `fullscreen` and `fullscreenExit`. Play and
+replay apply to both the center overlay and toolbar. Missing overrides or failed
+image loads use the built-in artwork. To replace the whole map during playback,
+call `player.setIcons({ play: '/icons/alternate-play.svg' })`. Restore all
+defaults with `player.setIcons({})`.
