@@ -178,3 +178,22 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 720 
     await expect(page.getByLabel('Source Loader')).toBeInViewport();
   });
 }
+
+test('documentation diagrams explain formats and open the selected studio tool', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('./#docs');
+  const format = page.getByLabel('Source format');
+  for (const [value, engine] of [['DASH', 'DASH engine'], ['MP4', 'Native engine'], ['WebM', 'Native engine'], ['HLS', 'HLS engine']]) {
+    await format.selectOption(value);
+    await expect(page.locator('#path-engine')).toHaveText(engine);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const map = page.getByRole('group', { name: 'Explore studio tools' });
+  for (const tool of ['Analytics', 'Theme', 'Source', 'Library']) {
+    await map.getByRole('button', { name: tool }).click();
+    await page.getByRole('button', { name: 'Open ' + tool + ' in the studio' }).click();
+    await expect(page.getByRole('tab', { name: tool, exact: true })).toBeFocused();
+    await expect(page.getByRole('tabpanel', { name: tool, exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Documentation' }).click();
+  }
+});

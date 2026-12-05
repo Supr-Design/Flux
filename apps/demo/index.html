@@ -214,11 +214,36 @@
 
     <section id="docsPanel" class="tab-panel" hidden>
       <header class="docs-hero">
-        <h2>Flux Player Usage & Full Documentation</h2>
-        <p>This tab documents every visible element in the demo, core playback APIs, source options, event flow, and full theme customization using the theme engine token model.</p>
+        <h2>Player documentation</h2>
+        <p>Explore the studio controls, follow a stream through the player, or embed Flux in your own site.</p>
       </header>
 
       <div class="docs-grid">
+        <figure class="doc-diagram">
+          <figcaption><h3>Studio map</h3><p>Choose a tool to see what it controls.</p></figcaption>
+          <div class="studio-map">
+            <img src="./films/sintel/poster.jpg" alt="Sintel in the player preview" loading="lazy">
+            <div class="map-tools" role="group" aria-label="Explore studio tools">
+              <button data-map-tool="library" aria-pressed="true">Library</button>
+              <button data-map-tool="theme" aria-pressed="false">Theme</button>
+              <button data-map-tool="analytics" aria-pressed="false">Analytics</button>
+              <button data-map-tool="stream" aria-pressed="false">Source</button>
+            </div>
+          </div>
+          <p id="map-description" aria-live="polite">Choose a film or a scenario such as encrypted DASH or mid-roll advertising. The track selectors below the player follow the active stream.</p>
+          <button class="btn" id="open-map-tool">Open Library in the studio</button>
+        </figure>
+
+        <figure class="doc-diagram">
+          <figcaption><h3>How a stream reaches the screen</h3><p>Choose a source to trace its playback path.</p></figcaption>
+          <label class="path-picker">Source format
+            <select id="doc-format"><option>HLS</option><option>DASH</option><option>MP4</option><option>WebM</option></select>
+          </label>
+          <div aria-live="polite">
+            <ol class="stream-path" aria-label="Playback path"><li id="path-source">HLS playlist</li><li id="path-engine">HLS engine</li><li>Video element</li></ol>
+            <p id="path-description">The HLS engine reads the playlist and uses its renditions and tracks to populate the quality, audio and caption menus.</p>
+          </div>
+        </figure>
         <article class="doc-card full">
           <h3>Quick Start</h3>
           <p>Use <strong>@flux/player</strong> to create a player instance, then load a source. Optional thumbnail VTT enables hover preview thumbnails.</p>

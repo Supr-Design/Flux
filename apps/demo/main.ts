@@ -434,6 +434,14 @@ vttInput.addEventListener('change', () => {
   pushEvent('info', 'thumbnail track updated');
 });
 
+function showLinkedPanel() {
+  const anchor = document.getElementById(window.location.hash.slice(1));
+  const inDocs = !!anchor && docsPanel.contains(anchor);
+  setActiveTab(window.location.hash === '#docs' || inDocs ? 'docs' : 'showcase');
+  if (inDocs) anchor.scrollIntoView();
+}
+window.addEventListener('hashchange', showLinkedPanel);
+
 tabShowcase.addEventListener('click', () => {
   setActiveTab('showcase');
   window.history.replaceState(null, '', '#showcase');
@@ -454,7 +462,7 @@ frameworkPills.forEach((pill) => {
 document.addEventListener('DOMContentLoaded', () => {
   document.body.classList.add('page-ready');
 
-  setActiveTab(window.location.hash === '#docs' ? 'docs' : 'showcase');
+  showLinkedPanel();
   setActiveFramework('react');
   devtoolsVisible = devtoolsToggle.checked;
   player.setDevtoolsVisible?.(devtoolsVisible);
@@ -488,4 +496,41 @@ toolTabs.forEach((tab, index) => {
     selectTool(toolTabs[next]);
     toolTabs[next].focus();
   });
+});
+
+const mapTools = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-map-tool]'));
+const toolDescriptions: Record<string, string> = {
+  library: document.querySelector('#map-description')!.textContent!,
+  theme: 'Switch between dark and light, pick an accent color, or try a compact toolbar with a ten-second skip button. Changes apply during playback.',
+  analytics: 'Read startup time, rebuffer count, bitrate and dropped frames. Scroll inside the panel for live state and timestamped events, or enable the DevTools overlay.',
+  stream: 'Load a preset or your own media URL, add a thumbnail VTT file, change speed, or configure a license endpoint for a protected DASH stream.'
+};
+const openMapTool = document.querySelector<HTMLButtonElement>('#open-map-tool')!;
+for (const button of mapTools) {
+  button.addEventListener('click', () => {
+    for (const candidate of mapTools) candidate.setAttribute('aria-pressed', String(candidate === button));
+    document.querySelector('#map-description')!.textContent = toolDescriptions[button.dataset.mapTool!];
+    openMapTool.textContent = `Open ${button.textContent} in the studio`;
+  });
+}
+openMapTool.addEventListener('click', () => {
+  const selected = mapTools.find(button => button.getAttribute('aria-pressed') === 'true')!;
+  const tab = document.getElementById('tool-' + selected.dataset.mapTool) as HTMLButtonElement;
+  tabShowcase.click();
+  selectTool(tab);
+  tab.focus();
+});
+
+const formatPicker = document.querySelector<HTMLSelectElement>('#doc-format')!;
+const paths: Record<string, [string, string, string]> = {
+  HLS: ['HLS playlist', 'HLS engine', document.querySelector('#path-description')!.textContent!],
+  DASH: ['DASH manifest', 'DASH engine', 'dash.js reads the MPD and selects representations for playback. Protected streams also need a compatible key system and license configuration.'],
+  MP4: ['MP4 file', 'Native engine', 'The browser reads the file directly. Playback depends on support for its audio and video codecs, such as AAC and H.264.'],
+  WebM: ['WebM file', 'Native engine', 'The browser reads the WebM file directly. The studio example contains VP9 video and Opus audio.']
+};
+formatPicker.addEventListener('change', () => {
+  const [source, engine, description] = paths[formatPicker.value];
+  document.querySelector('#path-source')!.textContent = source;
+  document.querySelector('#path-engine')!.textContent = engine;
+  document.querySelector('#path-description')!.textContent = description;
 });
