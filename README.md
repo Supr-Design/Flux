@@ -274,9 +274,28 @@ npm run test
 npm run test:e2e
 ```
 
+## Startup and buffering
+
+For a fast start, pass these options when creating the player. Replace the sample path with your HLS playlist URL.
+
+```js
+const player = createPlayer('#player', {
+  source: { src: '/films/master.m3u8' },
+  performance: {
+    startupMode: 'fast-first-frame',
+    firstSegmentPrefetch: true
+  },
+  abr: { rebufferSafetyBias: 'high' }
+});
+```
+
+The optional `firstSegmentPrefetch` setting combines nearby initialization and media ranges into one request per track on compatible clear HLS fMP4 streams. For separate files it downloads the first segments alongside the initialization data. Test it on your CDN before enabling it. It defaults to off because concurrent downloads can slow startup on some connections.
+
+HLS and DASH on-demand playback adjust the forward buffer using recent download speed and playback rate. A higher safety bias can use more data. High safety targets 36 seconds ahead and can grow to 48 seconds under pressure. Flux also watches active video requests for a slowdown before the buffer empties. To inspect decisions, run `player.getSessionTrace().filter(e => ['inflight_risk', 'buffer_prediction'].includes(e.event))` in your app. See the [performance lab guide](BENCHMARKS.md) for startup checks and the three-minute changing-network test.
+
 ## Benchmark Harness
 
-Flux includes a repeatable benchmark harness for Flux vs Video.js vs Shaka vs native HTML video.
+[Open the performance lab](https://supr-design.github.io/Flux/benchmarks/) to compare Flux with hls.js, dash.js, Video.js, Shaka and native playback. The local runner also supports a separately licensed Bitmovin SDK.
 
 - Dashboard: `npm run dev:benchmark` (open `http://localhost:5180`)
 - Automated run: `npm run benchmark`
