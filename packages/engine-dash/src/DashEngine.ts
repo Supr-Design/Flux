@@ -1,4 +1,4 @@
-import { IEngine, PlayerSource, EngineEvents } from '@flux/core';
+import type { BufferPolicy, IEngine, PlayerSource, EngineEvents } from '@flux/core';
 
 export class DashEngine implements IEngine {
   public readonly id = 'dash';
@@ -39,10 +39,14 @@ export class DashEngine implements IEngine {
   private listeners: Map<string, Array<(payload: any) => void>> = new Map();
   private domListeners: Array<{event: string, handler: EventListener}> = [];
 
+  private bufferPolicy?: BufferPolicy;
+
   setRuntimeConfig(config: {
+    bufferPolicy?: BufferPolicy;
     performance?: { startupMode?: 'balanced' | 'fast-first-frame'; startupBufferSeconds?: number; manifestFastPath?: boolean };
     abr?: { startupProfile?: 'fast' | 'balanced' | 'quality'; upgradeAggression?: 'low' | 'medium' | 'high'; rebufferSafetyBias?: 'low' | 'medium' | 'high' };
   }): void {
+    this.bufferPolicy = config.bufferPolicy;
     this.runtimeConfig = {
       performance: {
         startupMode: config.performance?.startupMode ?? this.runtimeConfig.performance.startupMode,
@@ -66,7 +70,8 @@ export class DashEngine implements IEngine {
   }
 
   /** Pre-warm: import dash.js before load() is called so the library is JIT-compiled and ready. */
-  async preload(): Promise<void> {
+  async preload(library?: typeof import('dashjs')): Promise<void> {
+    if (library) this.dashjs = library;
     await this.ensureDashJs();
   }
 
@@ -92,6 +97,15 @@ export class DashEngine implements IEngine {
     const forward = (domEvent: string, engineEvent: keyof EngineEvents, extract: (e: Event) => any = () => undefined) => {
       const handler = (e: Event) => {
         const payload = extract(e);
+        if (domEvent === 'seeked' || domEvent === 'ended') this.bufferPolicy?.finish();
+        if (domEvent === 'timeupdate' && this.video && this.player) {
+          const risk = this.bufferPolicy?.check(this.video);
+          if (risk) {
+            this.setBufferTarget(risk.target);
+            this.emit('telemetry', { name: 'inflight_risk', at: Date.now(), data: risk });
+            this.rebufferAwareDowngrade();
+          }
+        }
         if (domEvent === 'waiting') {
           this.rebufferAwareDowngrade();
         }
@@ -137,6 +151,8 @@ export class DashEngine implements IEngine {
     this.video.poster = source.poster || '';
     const version = ++this.loadVersion;
     this.lastSource = source;
+    this.lastRebufferDowngradeAt = 0;
+    this.bufferPolicy?.finish();
     this.retryCount = 0;
 
     const dashjs = await this.ensureDashJs();
@@ -173,9 +189,16 @@ export class DashEngine implements IEngine {
         // Fast-path: cache init segments and enable rapid quality switch without rebuffer.
         cacheInitSegments: manifestFastPath,
         scheduling: {
-          scheduleWhilePaused: true
+          scheduleWhilePaused: true,
+          ...(manifestFastPath ? { defaultTimeout: 100 } : {})
         },
         abr: {
+          ...(manifestFastPath ? { rules: { abandonRequestsRule: {
+            active: true, parameters: {
+              abandonDurationMultiplier: 1.25, minSegmentDownloadTimeThresholdInMs: 500,
+              minThroughputSamplesThreshold: 4
+            }
+          } } } : {}),
           autoSwitchBitrate: {
             video: true
           },
@@ -190,6 +213,46 @@ export class DashEngine implements IEngine {
       }
     });
 
+    const policy = this.bufferPolicy;
+    const player = this.player;
+    const events = dashjs.MediaPlayer.events;
+    if (events.BUFFER_LEVEL_UPDATED) {
+      const onBuffered = (event: any) => {
+        if (event.mediaType !== 'video' || !(event.bufferLevel > 0)) return;
+        player.off(events.BUFFER_LEVEL_UPDATED, onBuffered);
+        this.emit('telemetry', { name: 'first_append_completed', at: Date.now() });
+        if (manifestFastPath) player.updateSettings({ streaming: { scheduling: { defaultTimeout: 500 } } });
+      };
+      player.on(events.BUFFER_LEVEL_UPDATED, onBuffered);
+    }
+    if (events.FRAGMENT_LOADING_STARTED) player.on(events.FRAGMENT_LOADING_STARTED, ({ request }: any) => {
+      if (request?.mediaType === 'video' && request.type === 'MediaSegment' && !player.isDynamic()) {
+        policy?.watch(request, () => ({ loaded: request.bytesLoaded, total: request.bytesTotal }));
+      }
+    });
+    if (events.FRAGMENT_LOADING_ABANDONED) player.on(events.FRAGMENT_LOADING_ABANDONED, ({ request }: any) => {
+      policy?.finish(request);
+      this.emit('telemetry', { name: 'inflight_abandoned', at: Date.now() });
+    });
+    if (events.FRAGMENT_LOADING_COMPLETED) player.on(events.FRAGMENT_LOADING_COMPLETED, ({ request, response }: any) => {
+      policy?.finish(request);
+      const video = this.video;
+      const end = request?.endDate ?? request?.requestEndDate;
+      if (!video || video.seeking || this.player !== player || request?.mediaType !== 'video'
+          || request.type !== 'MediaSegment' || player.isDynamic() || !request.startDate || !end) return;
+      const decision = policy?.observeVideo(video, {
+        duration: request.duration, bytes: response?.byteLength,
+        elapsedMs: Number(end) - Number(request.startDate),
+        bitrate: request.representation?.bandwidth ?? player.getCurrentRepresentationForType('video')?.bandwidth
+      });
+      if (decision?.changed) this.setBufferTarget(decision.target);
+      if (decision?.changed || decision?.risk) {
+        this.emit('telemetry', { name: 'buffer_prediction', at: Date.now(), data: decision });
+      }
+      if (decision?.downgrade && !video.paused && Date.now() - this.lastRebufferDowngradeAt >= 4000) {
+        this.rebufferAwareDowngrade();
+      }
+    });
     this.registerTrackSyncEvents();
 
     this.player.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, (e: any) => {
@@ -218,7 +281,6 @@ export class DashEngine implements IEngine {
         if (resolved) return;
         resolved = true;
         this.emit('telemetry', { name: 'manifest_parse_completed', at: Date.now() });
-        this.emit('telemetry', { name: 'first_append_completed', at: Date.now() });
         this.syncTracks();
         cleanupReadyHandlers();
         this.cancelPendingLoad = undefined;
@@ -288,18 +350,20 @@ export class DashEngine implements IEngine {
     });
   }
 
+  private setBufferTarget(target: number) {
+    this.player?.updateSettings({ streaming: { buffer: {
+      bufferTimeDefault: target, bufferTimeAtTopQuality: target, bufferTimeAtTopQualityLongForm: target
+    } } });
+  }
+
   private registerTrackSyncEvents() {
     if (!this.player || !this.dashjs) return;
 
     const candidateEventKeys = [
-      'STREAM_INITIALIZED',
-      'PLAYBACK_METADATA_LOADED',
       'CAN_PLAY',
       'PERIOD_SWITCH_COMPLETED',
-      'MANIFEST_LOADED',
       'TEXT_TRACKS_ADDED',
-      'TEXT_TRACK_ADDED',
-      'TRACK_CHANGE_RENDERED'
+      'TEXT_TRACK_ADDED'
     ];
 
     for (const key of candidateEventKeys) {
@@ -523,6 +587,7 @@ export class DashEngine implements IEngine {
       return;
     }
 
+    if (!this.player.getSettings().streaming?.abr?.autoSwitchBitrate?.video) return;
     const currentQuality = this.currentQualityIndex();
     if (typeof currentQuality !== 'number' || currentQuality <= 0) {
       return;
@@ -555,6 +620,7 @@ export class DashEngine implements IEngine {
 
   async destroy(): Promise<void> {
     ++this.loadVersion;
+    this.bufferPolicy?.finish();
     this.cancelPendingLoad?.();
     this.cancelPendingLoad = undefined;
     this.unbindDomEvents();
@@ -571,6 +637,7 @@ export class DashEngine implements IEngine {
   }
 
   seek(time: number): void {
+    this.bufferPolicy?.finish();
     if (this.video) this.video.currentTime = time;
   }
 
