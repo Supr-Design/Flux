@@ -13,6 +13,8 @@ npm run dev:benchmark
 
 Open [localhost on port 5180](http://localhost:5180/). Choose a film, set the number of runs and the playback window, then select **Run benchmark**. Keep the tab in the foreground. Download raw JSON for per-attempt measurements and the comparison for aggregate statistics. A new run replaces the previous results.
 
+The dashboard defaults to **HLS · 240p stereo only**. Use this source for a startup comparison. The browser page shares the existing cache across players, so its results are descriptive only. A hidden tab invalidates a comparison. Keep the page visible until all attempts finish. The JSON includes every attempt, including slow starts and failures.
+
 The studio build includes the same dashboard under `benchmarks/`. Run `npm run build` to generate both. The lab’s additional player libraries load only on the lab page.
 
 ## Controlled runs
@@ -21,6 +23,7 @@ Stop the development server on port 5180 before launching the automated runner.
 
 ```sh
 npx playwright install chromium
+BENCH_SCENARIO=hls-matched BENCH_ITERATIONS=30 BENCH_WINDOW_MS=1000 BENCH_SEED=20261227 npm run benchmark
 BENCH_ITERATIONS=1 npm run benchmark:hls
 BENCH_SCENARIO=hls-matched BENCH_WINDOW_MS=100 BENCH_NETWORK=fast-4g npm run benchmark
 BENCH_SCENARIO=dash-matched BENCH_WINDOW_MS=100 BENCH_NETWORK=fast-4g npm run benchmark
@@ -38,6 +41,8 @@ The runner writes results and reports into `benchmarks/results/`. Failed attempt
 | BENCH_SCENARIO | hls-vod (default), dash-vod, hls-matched, dash-matched, dash-indexed, dash-indexed-matched, mp4-progressive, hls-live, throttled-network, cpu-pressure |
 | BENCH_ITERATIONS | 1–100 per player, default 20 |
 | BENCH_CACHE | cold (default) clears the new session's HTTP cache. Warm primes the same player once in the new session. |
+| BENCH_SEED | Starting order seed, default 20261227. For balanced positions choose a multiple of the number of compatible players, e.g. 32 rounds for four players or 30 for five. |
+| BENCH_BROWSER | chromium (default) or firefox. Use unthrottled networking and install the matching Playwright browser. |
 | BENCH_RESTART | Set to 1 to launch a fresh Chromium process for every trial. Browser launch and lab download are outside the timer. |
 | BENCH_WINDOW_MS | 100–60000, default 8000. Use 100 for startup timing only. Frame counters are sampled every 500 ms. |
 | BENCH_PLAYERS | Comma-separated subset of flux, videojs, shaka, native, hls.js, dash.js. All applicable defaults run. |
@@ -59,22 +64,24 @@ Supply a licensed browser SDK bundle through `BENCH_BITMOVIN_SDK` (local file pa
 
 - The matched HLS and DASH manifests restrict Sintel to 240p video and stereo audio. They reference the original media files. Use these sources to isolate player overhead and the full adaptive sources to evaluate quality changes.
 - HLS and DASH use the same bundled Sintel trailer. Progressive MP4 uses Big Buck Bunny. Live HLS uses an external Akamai stream whose availability and content can vary. [Media credits](apps/demo/public/films/credits.txt).
-- The lab loads player libraries first, rotates the starting player each round and creates a new player for each attempt. All players use muted playback. Flux uses headless UI, fast startup and high rebuffer safety. Standalone hls.js and dash.js use their defaults. Video.js uses its built-in streaming stack with low initial playlist enabled. Shaka uses a one-second rebuffer goal. The browser must report native format support for native tests.
-- Time to first frame starts before adapter setup and ends at the first video frame callback. Browsers without that API use advancing media time. This excludes downloading the lab and its library code. A 30-second startup timeout counts as a failure. Internal manifest, parse, segment and append events vary by engine. The first media request may be initialization data.
+- The lab preloads libraries and creates a new player for each attempt. The order is shuffled once per block and rotated within that block. The export records the order seed and zero-based slot. Playback is muted and inline, with no user controls. Each library keeps its default streaming settings. The streaming engines have different startup and buffering policies, even when the source is fixed. Each adapter calls play as soon as its setup API allows. The lab does not add a metadata wait for any player. The browser must report native format support for native tests.
+- Time to first frame starts before adapter construction and ends at the first video frame callback. Browsers without that API use advancing media time. This excludes downloading the lab and its library code. A 30-second startup timeout counts as a failure. All players use browser resource timing for network milestones. Engine events, when available, are kept in diagnostics. The first-frame callback can precede the playing event. Compare `playingMs` and `advancedSeconds` to check whether playback actually progressed. The first media request may be initialization data.
 - Compare initial video height, sampled quality, dropped frames, waiting events after startup and total waiting time alongside speed. Automated runs observe eight seconds after startup by default. CPU pressure applies during playback. Short clips cannot establish long-session reliability.
 - Median describes a typical start. The interpolated 95th percentile describes slow starts. Failed attempts are listed separately and excluded from timing statistics.
-- Pairwise ranking requires at least a second of observation per attempt, equal counts of at least 20 valid attempts, no failures and matching source, starting height, network, cache and watch window. A win requires at least 3% lower median and p95, no higher mean stall count and at most 5% more mean long-task time. Close timings within 5% may tie. Mixed or incomparable results remain unranked. These are engineering thresholds, not statistical significance tests.
+- Pairwise ranking is limited to single-rendition sources on the audited protocol. It requires balanced positions, isolated caches, visible pages, matching browser and viewport, native frame callbacks, positive clock progress, at least a second of observation per attempt, equal counts of at least 20 valid attempts, no failures and matching source, starting height, network, cache and watch window. A win requires at least 3% lower median and p95, no higher mean stall count and at most 5% more mean long-task time. The same test applies in either direction before considering a tie. A tie requires both timing metrics, mean stall count and mean long-task duration within 5% of the smaller values. Browsers without long-task reporting contribute no long-task evidence. Mixed or incomparable results remain unranked. These are engineering thresholds, not statistical significance tests.
 - Repeat on real devices, changing networks and longer content. Compare time to sustained HD and total bytes before making claims about playback quality or overall leadership.
 
 ## Playback behavior under test
 
-Fast startup overlaps engine loading with manifest fetching. Enable `performance.firstSegmentPrefetch` to overlap the first video and selected audio segments with their initialization maps on clear HLS VOD. The studio and Flux lab adapter enable this option. The package leaves it off by default. If the initialization data and first fragment occupy nearby ranges of the same file, Flux requests them together, with at most 4 KiB of intervening data and a 1 MiB total limit. Failed or unexpected responses fall back to the normal range requests. It matches the exact fragment, URL and byte range before reusing data. Live, encrypted and data-saver playback skip this extra request. Set `performance.manifestFastPath` to `false` to disable the separate early manifest hint. DASH retains its own segment scheduler.
+Fast startup overlaps engine loading with manifest fetching. By default, Flux overlaps the first video and selected audio segments with their initialization maps on clear HLS VOD. Set `performance.firstSegmentPrefetch` to `false` to turn this off. The benchmark uses the package defaults. Only a single-player diagnostic test uses the studio profile, and its output cannot be ranked. If the initialization data and first fragment occupy nearby ranges of the same file, Flux requests them together, with at most 4 KiB of intervening data and a 1 MiB total limit. Failed or unexpected responses fall back to the normal range requests. It matches the exact fragment, URL and byte range before reusing data. Live, encrypted and data-saver playback skip this extra request. Set `performance.manifestFastPath` to `false` to disable the separate early manifest hint.
+
+When an on-demand DASH SegmentBase file stores its initialization data and segment index side by side, Flux requests both together and saves a round trip. The same `firstSegmentPrefetch` setting controls this. A rejected range falls back to the original request. For clear on-demand DASH, Flux also fetches the manifest and these ranges while dash.js is still downloading. Live manifests are fetched by dash.js itself. Set `performance.manifestFastPath` to `false` to turn this off.
 
 HLS and DASH VOD estimate the next transfer time from recent video downloads. The player compares that estimate with contiguous buffered time adjusted for playback rate. It can request a lower automatic rendition when the buffer is at risk. The target grows under pressure and returns to normal after three healthy samples. Low, medium and high rebuffer safety use 10, 16 and 36 second targets and can grow to 20, 32 and 48 seconds. Actual buffered time depends on the engine, memory, stream and network. Larger targets may transfer more data. Look for `buffer_prediction` in the Flux session trace or raw lab results.
 
 During a video segment download, Flux compares estimated time remaining with playable seconds ahead. A silent download can also trigger an `inflight_risk` event. The player increases the buffer target and can lower automatic quality. The streaming engine decides whether to abandon the request. Manual quality stays selected. An empty buffer can still stall if the network cannot sustain the lowest rendition.
 
-Fast HLS startup fetches the master playlist while loading the streaming library. Simple playlists can hint the lowest variant and its preferred audio from the playlist origin. Compatible combined requests deliver initialization bytes as soon as they arrive. Inspect `metadataMs`, `loadedDataMs` and `metadataToFrameMs` in the raw data to separate startup stages. A fresh context can share an already running browser process. Use separate browser launches to measure first playback after a restart.
+HLS startup fetches the master playlist while loading the streaming library. In `fast-first-frame` mode, simple playlists can hint the lowest variant and its preferred audio from the playlist origin. Compatible combined requests deliver initialization bytes as soon as they arrive. Inspect `metadataMs`, `loadedDataMs` and `metadataToFrameMs` in the raw data to separate startup stages. A fresh context can share an already running browser process. Use separate browser launches to measure first playback after a restart.
 
 ## Compare DASH packaging
 
@@ -95,3 +102,22 @@ The performance workflow runs these checks on relevant pull requests and on manu
 Install FFmpeg and Playwright Chromium, then run `npm run benchmark:resilience`. FFmpeg loops the bundled Sintel tracks without re-encoding. Each session plays for three minutes. The local test starts at 3500 kbit/s and switches to 360, 1800, 150, 3200, 420 and 2500 kbit/s at 6, 36, 58, 88, 115 and 145 seconds. Latency varies from 60 to 300 ms.
 
 The sessions run concurrently with separately throttled connections on a shared host. To repeat one case in isolation use `BENCH_SCENARIO=dash-vod BENCH_PLAYERS=flux npm run benchmark:resilience`. Compare playback position against elapsed time, browser waiting events, dropped frames and the fraction of half-second samples at 480p in `benchmarks/results/benchmark-resilience-*.json`. Internal pauses can stop the media clock without a waiting event. A single run is diagnostic, and a smooth run at lower resolution can conceal a quality tradeoff.
+
+## First visit with player downloads
+
+Run `npm run benchmark:visit` for matched HLS or `BENCH_SCENARIO=dash-matched npm run benchmark:visit` for DASH. Install Playwright Chromium first. Each player gets an isolated production bundle and a new Chromium process with HTTP caching disabled. The same Play button starts downloading the bundle for every player. The network profile matches fast-4g. The clock excludes process launch. Run this separately from the preloaded comparison.
+
+The default is one balanced rotation. Use a multiple of the player count for `BENCH_ITERATIONS`, for example 100. The output in `benchmarks/results/benchmark-visit-*.json` includes navigation and click to first frame, main-thread task time across the click and frame checks, first media request, and decoded JavaScript and media body bytes received by the frame callback. These byte counts exclude response headers and compression savings. Inspect failures and individual attempts before interpreting medians.
+
+To isolate Flux prefetch behavior, set `BENCH_PREFETCH_AB=1`. Each round compares the same player with prefetch enabled and disabled. Two rounds give one turn in each position. Choose a packaging variant with `BENCH_PACKAGING`.
+
+| Variant | Media |
+| --- | --- |
+| original | Matched HLS byteranges or DASH SegmentBase |
+| split | HLS with a separate fMP4 initialization file |
+| ts | HLS MPEG-TS |
+| template | DASH SegmentTemplate |
+| redirect | HLS with a test query token and redirected media requests |
+| ignore | Server ignores media range headers |
+
+The split, ts and template cases use local FFmpeg to remux the original tracks. The redirect case checks URL handling only. It uses no CDN signing service. Keep all results separate by variant. A short rotation is a smoke test. Measure at least 100 starts per player before interpreting a p95 change.

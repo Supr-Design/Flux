@@ -148,6 +148,8 @@ const player = createPlayer('#player-container', {
 });
 ```
 
+`player.play()` starts as soon as the browser has playable data. To hold playback until a cushion is buffered, set `performance.startupStrategy` to `'safe'` or `'balanced'`, or set `performance.startupBufferSeconds`. An explicit duration takes precedence. Zero starts immediately. Positive values are adjusted for network conditions and capped at 1.5 seconds of media. An explicit strategy still applies with `startupMode: 'fast-first-frame'`. Built-in play controls and source autoplay request playback directly so a browser can act on a user gesture.
+
 ## Startup Metrics API
 
 ```ts
@@ -289,7 +291,11 @@ const player = createPlayer('#player', {
 });
 ```
 
-The optional `firstSegmentPrefetch` setting combines nearby initialization and media ranges into one request per track on compatible clear HLS fMP4 streams. For separate files it downloads the first segments alongside the initialization data. Test it on your CDN before enabling it. It defaults to off because concurrent downloads can slow startup on some connections.
+The `firstSegmentPrefetch` setting defaults to `true`. For clear HLS VOD, Flux can combine nearby initialization and media ranges. With separate AVC video and AAC audio it can start decoder setup while the same response is still downloading. On slow connections it avoids racing separate media files against initialization. DASH SegmentBase can combine nearby initialization and index ranges. If your CDN hides `Content-Range`, Flux retries the original DASH index request. Expose that header for cross-origin requests to avoid the extra trip.
+
+Configured DRM and data-saver mode disable these optimizations. To compare behavior on your CDN, try `performance: { firstSegmentPrefetch: false }`. Compare startup time, downloaded bytes, and stalled seconds on the same source and connection.
+
+For adaptive video on demand, the default medium safety setting can grow its forward buffer target from 16 to 32 seconds after playback starts. That gives the player more time to ride out network drops and can use more data if viewers leave early. Data-saver mode skips this increase. Set `abr.rebufferSafetyBias` to `'low'` for a smaller target or `'high'` for a larger one.
 
 HLS and DASH on-demand playback adjust the forward buffer using recent download speed and playback rate. A higher safety bias can use more data. High safety targets 36 seconds ahead and can grow to 48 seconds under pressure. Flux also watches active video requests for a slowdown before the buffer empties. To inspect decisions, run `player.getSessionTrace().filter(e => ['inflight_risk', 'buffer_prediction'].includes(e.event))` in your app. See the [performance lab guide](BENCHMARKS.md) for startup checks and the three-minute changing-network test.
 
