@@ -12,7 +12,7 @@
     <section id="showcasePanel" class="tab-panel">
       <header class="intro">
         <h1>Playback studio<span>.</span></h1>
-        <p>Switch tracks, compare codecs and test protected playback with Blender open films. <a href="./benchmarks/">Compare player speeds ↗</a></p>
+        <p>Switch tracks, compare codecs and test protected playback with Blender open films. <a href="./benchmarks/">Compare player speeds ↗</a> · <a href="https://www.npmjs.com/package/@supr-design/flux-player/v/1.3.0">Flux v1.3.0 on npm ↗</a></p>
       </header>
       <section class="stage" aria-label="Playback demo">
         <div class="screen">
@@ -258,13 +258,13 @@
         </figure>
         <article class="doc-card full">
           <h3 id="docs-npm">Set up your first player</h3>
-          <p>This example puts a working film on a plain web page. You’ll need a text editor and Node.js 22.12 or later, which includes the npm command. If your site already uses Vite, start in that project and install only <code>@supr-design/flux-player</code>.</p>
+          <p>This example puts a working film on a plain web page. You’ll need a text editor and Node.js 22.12 or later, which includes the npm command. If your site already uses Vite, start in that project and run <code>npm install @supr-design/flux-player@1.3.0</code> to install or upgrade to the version used in this demo.</p>
           <ol class="guide-steps">
             <li><strong>Create a project.</strong> Open a terminal and run these commands, one line at a time. Vite serves your files so you can preview changes in a browser.
               <pre class="code-block">mkdir flux-demo
 cd flux-demo
 npm init -y
-npm install @supr-design/flux-player
+npm install @supr-design/flux-player@1.3.0
 npm install --save-dev vite@8</pre></li>
             <li><strong>Create <code>index.html</code> inside <code>flux-demo</code>.</strong> The empty box gives the video its place and size on the page.
               <pre class="code-block">&lt;!doctype html&gt;
@@ -318,9 +318,9 @@ const player = createPlayer('#player', {
 
         <article class="doc-card full">
           <h3 id="docs-icons">Change the play button and other icons</h3>
-          <p><strong>Version:</strong> Custom icons are available in Flux v1.2.0. To preview the feature here, open <strong>Player lab → Theme → Play and pause icons → Outline</strong>, then play and pause the film.</p>
+          <p>Custom icons have been available since Flux v1.2.0. To preview the feature here, open <strong>Player lab → Theme → Play and pause icons → Outline</strong>, then play and pause the film.</p>
           <ol class="guide-steps">
-            <li><strong>Install the version with icon support.</strong> In your app’s terminal, run <code>npm install @supr-design/flux-player@^1.2.0</code> and restart Vite. Keep your existing imports in <code>main.js</code>.</li>
+            <li><strong>Install the demo version if needed.</strong> In your app’s terminal, run <code>npm install @supr-design/flux-player@1.3.0</code> and restart Vite. Keep your existing imports in <code>main.js</code>.</li>
             <li><strong>Add two pictures.</strong> Create <code>public/icons/</code> in your app and put <code>play.svg</code> and <code>pause.svg</code> there. You can start with the studio’s <a href="./icons/outline-play.svg" download="play.svg">play icon</a> and <a href="./icons/outline-pause.svg" download="pause.svg">pause icon</a>. Vite serves files inside <code>public</code> at the site address, so the URL begins with <code>./icons/</code>.</li>
             <li><strong>Tell Flux which pictures to use.</strong> Add <code>ui</code> alongside <code>source</code> and <code>theme</code> in your existing configuration. Here is the full call to replace in <code>main.js</code>; keep your imports above it.
               <pre class="code-block">const player = createPlayer('#player', {
