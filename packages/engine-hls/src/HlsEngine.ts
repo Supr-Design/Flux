@@ -247,9 +247,11 @@ export class HlsEngine implements IEngine {
         maxBufferLength: manifestFastPath ? 8 : 16,
         maxMaxBufferLength: manifestFastPath ? 12 : 30,
         renderTextTracksNatively: true,
-        // Startup stability: keep manifest prefetching, but avoid progressive partial appends
-        // that can overlap with SourceBuffer updates and trigger InvalidStateError.
-        startFragPrefetch: manifestFastPath,
+        // Without this, playlists that arrive before the MediaSource opens leave the
+        // first segment waiting for the next 100 ms scheduler tick.
+        startFragPrefetch: true,
+        // Startup stability: avoid progressive partial appends that can overlap with
+        // SourceBuffer updates and trigger InvalidStateError.
         progressive: false,
         appendErrorMaxRetry: manifestFastPath ? 8 : 3,
         // Warm-start ABR: seed the EWMA estimator with the last known bandwidth so the
@@ -348,7 +350,28 @@ export class HlsEngine implements IEngine {
         this.maybeReleaseStartupQualityCap('append_backpressure_cleared');
       });
       
+      // Audio that arrives before the video timeline is known waits for the next 100 ms scheduler
+      // tick in hls.js. Run that tick as soon as the main track finishes reporting its start time.
+      this.hls.on(HlsCtor.Events.INIT_PTS_FOUND, (_: unknown, data: any) => {
+        if (data?.id !== 'main') return;
+        queueMicrotask(() => {
+          if (version === this.loadVersion) this.hls?.audioStreamController?.tick?.();
+        });
+      });
+
+      let scheduled = false;
+      const scheduleTracks = () => {
+        if (scheduled) return;
+        scheduled = true;
+        setTimeout(() => {
+          scheduled = false;
+          if (version === this.loadVersion) this.syncTracks();
+        }, 16);
+      };
       this.hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
+        // The balanced profile starts one rung up. Stay in range when the playlist has fewer levels.
+        const topLevel = (this.hls?.levels?.length ?? 0) - 1;
+        if (topLevel >= 0 && startLevel > topLevel) this.hls.startLevel = topLevel;
         this.emit('telemetry', { name: 'manifest_parse_completed', at: Date.now() });
         // Cache the current bandwidth estimate for the next load (warm-start ABR).
         const estimate = this.hls?.bandwidthEstimate;
@@ -357,7 +380,7 @@ export class HlsEngine implements IEngine {
         }
         if (manifestFastPath) {
           // Avoid doing track model mapping work on the critical startup path.
-          queueMicrotask(() => this.syncTracks());
+          scheduleTracks();
         } else {
           this.syncTracks();
         }
@@ -429,11 +452,11 @@ export class HlsEngine implements IEngine {
       
       this.hls.on(HlsCtor.Events.LEVEL_SWITCHED, (_event: any, data: any) => {
         this.emit('qualitychange', { level: this.hls?.autoLevelEnabled ? 'auto' : data.level });
-        this.syncTracks();
+        scheduleTracks();
       });
 
       this.hls.on(HlsCtor.Events.SUBTITLE_TRACK_SWITCH, () => this.syncTracks());
-      this.hls.on(HlsCtor.Events.AUDIO_TRACK_SWITCHED, () => this.syncTracks());
+      this.hls.on(HlsCtor.Events.AUDIO_TRACK_SWITCHED, scheduleTracks);
 
       this.hls.on(HlsCtor.Events.ERROR, (_event: any, data: any) => {
         if (String(data?.details || '') === 'bufferAppendError') {
@@ -569,7 +592,7 @@ export class HlsEngine implements IEngine {
   }
 
   async play(): Promise<void> {
-    this.armStartupUpswitchDelay();
+    if (!this.video?.currentTime && this.startupAutoLevelCapAppliedAt === null) this.armStartupUpswitchDelay();
     await this.video?.play();
   }
 
@@ -756,7 +779,7 @@ export class HlsEngine implements IEngine {
       : Date.now() - this.startupAutoLevelCapAppliedAt;
 
     // Keep a short minimum hold to protect cold startup stability.
-    if (heldMs < 1200) {
+    if (heldMs < 1200 && (this.getBufferedAheadSeconds() ?? 0) < 8) {
       return;
     }
 

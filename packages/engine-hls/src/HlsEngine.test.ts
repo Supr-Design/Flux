@@ -1,0 +1,96 @@
+// @vitest-environment jsdom
+import { beforeEach, expect, test, vi } from 'vitest';
+import { HlsEngine } from './HlsEngine';
+
+type Handler = (event: string, data?: any) => void;
+
+class FakeHls {
+  static instances: FakeHls[] = [];
+  static levelCount = 1;
+  static DefaultConfig = { loader: class {} };
+  static ErrorTypes = { NETWORK_ERROR: 'networkError', MEDIA_ERROR: 'mediaError' };
+  static Events = new Proxy({}, { get: (_target, name) => String(name) }) as Record<string, string>;
+  static isSupported() { return true; }
+
+  handlers = new Map<string, Handler[]>();
+  levels: Array<{ height: number; bitrate: number }> = [];
+  subtitleTracks = [];
+  audioTracks = [];
+  autoLevelCapping = -1;
+  startLevel: number;
+
+  constructor(public config: { startLevel: number; startFragPrefetch?: boolean; fLoader?: unknown }) {
+    this.startLevel = config.startLevel;
+    FakeHls.instances.push(this);
+  }
+  on(event: string, handler: Handler) {
+    this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
+  }
+  loadSource() {
+    queueMicrotask(() => {
+      this.levels = Array.from({ length: FakeHls.levelCount }, (_, i) => ({ height: 240 + i * 120, bitrate: 1 + i }));
+      for (const handler of this.handlers.get('MANIFEST_PARSED') ?? []) handler('MANIFEST_PARSED');
+    });
+  }
+  attachMedia() {}
+  destroy() {}
+}
+
+const startLevelFor = async (levelCount: number, startupProfile: 'fast' | 'balanced' | 'quality' = 'balanced') => {
+  FakeHls.levelCount = levelCount;
+  const engine = new HlsEngine();
+  await engine.preload({ default: FakeHls } as any);
+  engine.setRuntimeConfig({ abr: { startupProfile } });
+  engine.attach(document.createElement('video'));
+  await engine.load({ src: 'film.m3u8' });
+  const { startLevel } = FakeHls.instances[0];
+  await engine.destroy();
+  return startLevel;
+};
+
+beforeEach(() => {
+  FakeHls.instances = [];
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+});
+
+test('starts a single-quality stream on its only level', async () => {
+  expect(await startLevelFor(1)).toBe(0);
+});
+
+test('keeps the balanced start one level up when the stream has one', async () => {
+  expect(await startLevelFor(2)).toBe(1);
+  FakeHls.instances = [];
+  expect(await startLevelFor(3)).toBe(1);
+});
+
+test('leaves the fast and quality profiles unchanged', async () => {
+  expect(await startLevelFor(1, 'fast')).toBe(0);
+  FakeHls.instances = [];
+  expect(await startLevelFor(1, 'quality')).toBe(-1);
+});
+
+test('requests the first segment without waiting for the media source', async () => {
+  await startLevelFor(1);
+  expect(FakeHls.instances[0].config.startFragPrefetch).toBe(true);
+});
+
+test('releases audio waiting for the video timeline without a scheduler delay', async () => {
+  const engine = new HlsEngine();
+  await engine.preload({ default: FakeHls } as any);
+  engine.attach(document.createElement('video'));
+  await engine.load({ src: 'film.m3u8' });
+  const hls = FakeHls.instances[0];
+  const tick = vi.fn();
+  Object.assign(hls, { audioStreamController: { tick } });
+  const report = async (id: string) => {
+    for (const handler of hls.handlers.get('INIT_PTS_FOUND')!) handler('INIT_PTS_FOUND', { id });
+    await Promise.resolve();
+  };
+  await report('audio');
+  expect(tick).not.toHaveBeenCalled();
+  await report('main');
+  expect(tick).toHaveBeenCalledOnce();
+  await engine.destroy();
+  await report('main');
+  expect(tick).toHaveBeenCalledOnce();
+});
