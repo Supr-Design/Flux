@@ -1,0 +1,53 @@
+name: Playback regression checks
+on:
+  pull_request:
+    paths:
+      - 'packages/**'
+      - 'apps/benchmark-dashboard/**'
+      - 'apps/demo/public/films/**'
+      - 'benchmarks/**'
+      - 'tests/benchmark/**'
+      - 'playwright.benchmark.config.ts'
+      - 'package*.json'
+      - '.github/workflows/performance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: hls-matched
+            control: hls.js
+          - scenario: dash-matched
+            control: dash.js
+          - scenario: mp4-progressive
+            control: native
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Compare startup with the reference player
+        env:
+          BENCH_SCENARIO: ${{ matrix.scenario }}
+          BENCH_PLAYERS: flux,${{ matrix.control }}
+        run: |
+          if ! npm run benchmark:check > "$RUNNER_TEMP/timing.log" 2>&1; then
+            tail -c 6000 "$RUNNER_TEMP/timing.log"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: timings-${{ matrix.scenario }}
+          path: benchmarks/results/*.json
