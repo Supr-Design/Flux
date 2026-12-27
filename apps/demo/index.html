@@ -341,7 +341,7 @@ const player = createPlayer('#player', {
 
         <article class="doc-card full">
           <h3 id="docs-toolbar">Choose which toolbar buttons appear</h3>
-          <p>Use this with the published v1.2.0 package or the source build. After the player is created, paste this in <code>main.js</code>. It hides picture in picture and adds a button that skips ahead ten seconds.</p>
+          <p>Use this with the v1.3.0 build or the source build. After the player is created, paste this in <code>main.js</code>. It hides picture in picture and adds a button that skips ahead ten seconds.</p>
           <pre class="code-block">player.setToolbar({
   hidden: ['pip'],
   buttons: [{
@@ -354,8 +354,8 @@ const player = createPlayer('#player', {
 
         <article class="doc-card full">
           <h3 id="docs-source">Build from source</h3>
-          <p>Use the tagged source to build the same player as v1.2.0 or to make your own changes. Download and extract the <a href="https://github.com/Supr-Design/Flux/archive/refs/tags/v1.2.0.zip">v1.2.0 source ZIP</a>, or clone the tag with Git.</p>
-          <pre class="code-block">git clone --branch v1.2.0 --depth 1 https://github.com/Supr-Design/Flux.git</pre>
+          <p>Use the tagged source to build the same player as v1.3.0 or to make your own changes. Download and extract the <a href="https://github.com/Supr-Design/Flux/archive/refs/tags/v1.3.0.zip">v1.3.0 source ZIP</a>, or clone the tag with Git.</p>
+          <pre class="code-block">git clone --branch v1.3.0 --depth 1 https://github.com/Supr-Design/Flux.git</pre>
           <p>Open a terminal in the extracted or cloned folder containing <code>package-lock.json</code>. With Node.js 22.12+ and npm installed, run these commands in a Bash-compatible shell.</p>
           <pre class="code-block">npm ci
 npm run build</pre>
@@ -372,7 +372,7 @@ npm run build</pre>
 &lt;/script&gt;</pre>
           <h4>React, Svelte or another bundled app</h4>
           <p>From the Flux checkout, package the build into an empty output directory.</p>
-          <pre class="code-block">bash scripts/pack-release.sh v1.2.0 release-artifacts</pre>
+          <pre class="code-block">bash scripts/pack-release.sh v1.3.0 release-artifacts</pre>
           <p>Copy the resulting <code>release-artifacts</code> directory into your app beside its <code>package.json</code>. From that app directory, run:</p>
           <pre class="code-block">(cd release-artifacts &amp;&amp; shasum -a 256 -c SHA256SUMS.txt)
 npm install ./release-artifacts/*.tgz</pre>
@@ -485,9 +485,9 @@ await player.load({ src: 'https://example.com/live.mpd' });</pre>
 
         <article class="doc-card full">
           <h3 id="docs-release">Install from GitHub Releases</h3>
-          <p><a href="https://github.com/Supr-Design/Flux/releases/tag/v1.2.0">Download the v1.2.0 release assets</a>. For a bundled app, put all ten <code>flux-*-1.2.0.tgz</code> files and <code>SHA256SUMS.txt</code> in <code>vendor/flux/v1.2.0/</code>. From your app directory, run the commands below, then use the framework example above.</p>
-          <pre class="code-block">(cd vendor/flux/v1.2.0 &amp;&amp; shasum -a 256 -c SHA256SUMS.txt)
-npm install ./vendor/flux/v1.2.0/*.tgz</pre>
+          <p><a href="https://github.com/Supr-Design/Flux/releases/tag/v1.3.0">Download the v1.3.0 release assets</a>. For a bundled app, put all ten <code>flux-*-1.3.0.tgz</code> files and <code>SHA256SUMS.txt</code> in <code>vendor/flux/v1.3.0/</code>. From your app directory, run the commands below, then use the framework example above.</p>
+          <pre class="code-block">(cd vendor/flux/v1.3.0 &amp;&amp; shasum -a 256 -c SHA256SUMS.txt)
+npm install ./vendor/flux/v1.3.0/*.tgz</pre>
           <p>For plain HTML, download the player and ui-default tarballs. Extract <code>package/dist/flux-player.umd.js</code> from the player archive and <code>package/src/styles/player.css</code> from ui-default. Serve both under <code>vendor/flux/</code> and use the Script Tag example.</p>
         </article>
 
@@ -532,7 +532,7 @@ npm install ./vendor/flux/v1.2.0/*.tgz</pre>
           <h4>State, events and diagnostics</h4>
           <dl class="method-list">
             <div><dt><code>getState()</code></dt><dd>Return a playback snapshot including status, currentTime, buffered ranges and available tracks.</dd></div>
-            <div><dt><code>getStats()</code></dt><dd>Return the same playback snapshot shape as getState() in v1.2.0.</dd></div>
+            <div><dt><code>getStats()</code></dt><dd>Return the same playback snapshot shape as getState() in v1.3.0.</dd></div>
             <div><dt><code>on(event, callback)</code></dt><dd>Subscribe to an event such as playing, waiting or error. The return value is an unsubscribe function.</dd></div>
             <div><dt><code>getStartupMetrics()</code></dt><dd>Return startup timing, rebuffer counts and durations, and bitrate history. First-frame timing becomes available after a frame is observed.</dd></div>
             <div><dt><code>printStartupReport()</code></dt><dd>Print a startup timing report to the browser console.</dd></div>
