@@ -11,7 +11,8 @@
   "scripts": {
     "dev": "cd apps/demo && ../../node_modules/.bin/vite --port 5173",
     "dev:benchmark": "cd apps/benchmark-dashboard && ../../node_modules/.bin/vite --port 5180",
-    "build": "export PATH=$PATH:/opt/homebrew/bin:/usr/local/bin; node node_modules/.bin/tsc --build && npm run build:player:browser && cd apps/demo && ../../node_modules/.bin/vite build",
+    "build": "export PATH=$PATH:/opt/homebrew/bin:/usr/local/bin; node node_modules/.bin/tsc --build && npm run build:player:browser && cd apps/demo && ../../node_modules/.bin/vite build && cd ../.. && npm run build:lab",
+    "build:lab": "cd apps/benchmark-dashboard && FLUX_PAGES=1 ../../node_modules/.bin/vite build --outDir ../demo/dist/benchmarks --emptyOutDir",
     "build:benchmark": "cd apps/benchmark-dashboard && ../../node_modules/.bin/vite build",
     "build:player:browser": "cd packages/player && ../../node_modules/.bin/vite build -c vite.config.ts && cp styles.css dist/styles.css",
     "build:npm": "tsc --build packages/player && vite build packages/player --config packages/player/vite.config.ts --outDir ../../dist/npm --emptyOutDir && node scripts/prepare-npm.mjs",
@@ -24,6 +25,8 @@
     "benchmark:hls": "BENCH_SCENARIO=hls-vod node_modules/.bin/playwright test -c playwright.benchmark.config.ts",
     "benchmark:dash": "BENCH_SCENARIO=dash-vod node_modules/.bin/playwright test -c playwright.benchmark.config.ts",
     "benchmark:live": "BENCH_SCENARIO=hls-live node_modules/.bin/playwright test -c playwright.benchmark.config.ts",
+    "benchmark:resilience": "npm run build:lab && node scripts/benchmark-resilience.mjs",
+    "benchmark:check": "BENCH_GATE=1 BENCH_NETWORK=fast-4g BENCH_CACHE=cold BENCH_ITERATIONS=7 BENCH_WINDOW_MS=1000 npm run benchmark",
     "benchmark:report": "node_modules/.bin/tsx scripts/benchmark-report.ts",
     "lint": "node_modules/.bin/eslint .",
     "typecheck": "export PATH=$PATH:/opt/homebrew/bin:/usr/local/bin; node node_modules/.bin/tsc --build"
@@ -46,7 +49,6 @@
     "dashjs": "^5.1.1",
     "hls.js": "^1.6.15",
     "shaka-player": "^4.14.25",
-    "video.js": "^8.22.0",
-    "videojs-contrib-dash": "^5.1.0"
+    "video.js": "^8.22.0"
   }
 }

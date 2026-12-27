@@ -44,7 +44,9 @@
     "@flux/engine-native": "*",
     "@flux/theme-engine": "*",
     "@flux/ui-default": "*",
-    "@flux/ui-headless": "*"
+    "@flux/ui-headless": "*",
+    "dashjs": "^5.1.1",
+    "hls.js": "^1.6.15"
   },
   "devDependencies": {
     "typescript": "*"
