@@ -1,4 +1,5 @@
 import { readMaster } from './earlyPlaylist';
+import { readDash } from './earlyDash';
 import { 
   CorePlayerController, 
   PlayerConfig, 
@@ -38,6 +39,7 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
   let hlsRegistered = false;
   let cancelMaster: (() => void) | undefined;
   const masters = new WeakMap<PlayerSource, ReturnType<typeof readMaster>>();
+  const manifests = new WeakMap<PlayerSource, ReturnType<typeof readDash>>();
   let dashRegistered = false;
 
   let ui: DefaultUI | null = null;
@@ -103,7 +105,7 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
           import('@flux/engine-dash'),
           import('dashjs')
         ]);
-        const engine = new mod.DashEngine();
+        const engine = new mod.DashEngine(source => manifests.get(source));
         await engine.preload(library);
         core.registry.register(engine);
         dashRegistered = true;
@@ -534,29 +536,42 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
     cancelMaster?.();
     const format = source.type && source.type !== 'auto' ? source.type : detectSourceType(source.src, source.mimeType);
     const hints: Array<() => void> = [];
+    let loaded = false;
     const controller = new AbortController();
     const stop = () => {
       controller.abort();
       while (hints.length) hints.pop()?.();
       if (cancelMaster === stop) {
         masters.delete(source);
+        manifests.get(source)?.abort();
+        manifests.delete(source);
         cancelMaster = undefined;
       }
     };
     cancelMaster = stop;
-    if (format === 'hls' && config.performance?.startupMode === 'fast-first-frame'
-        && config.performance.manifestFastPath !== false && !source.drm
-        && !(navigator as any).connection?.saveData && typeof fetch !== 'undefined') {
-      masters.set(source, readMaster(source.src, controller.signal, url => hints.push(injectManifestPreload(url))));
+    // Fetch the master playlist while the engine loads. Variant hints target the lowest
+    // rendition, so only send them when playback starts there.
+    const early = config.performance?.manifestFastPath !== false && !source.drm
+      && !(navigator as any).connection?.saveData && typeof fetch !== 'undefined';
+    if (format === 'dash' && early) {
+      const profile = config.abr?.startupProfile;
+      manifests.set(source, readDash(source.src, profile === 'fast' ? 350000 : profile === 'quality' ? 1400000 : 800000,
+        config.performance?.firstSegmentPrefetch !== false));
+    } else if (format === 'hls' && early) {
+      masters.set(source, readMaster(source.src, controller.signal, url => {
+        if (config.performance?.startupMode === 'fast-first-frame') hints.push(injectManifestPreload(url));
+      }));
     } else if (format === 'hls' || format === 'dash') {
       hints.push(injectManifestPreload(source.src));
     }
     try {
       await ensureEngineRegistered(source);
       if (!destroyed && current === request) await core.load(source);
+      loaded = true;
     } finally {
       removeWarmup();
-      stop();
+      // DASH reads its startup ranges after load resolves. The next load or destroy ends them.
+      if (!loaded || format !== 'dash') stop();
     }
   };
   const load = (source: PlayerSource) => {
