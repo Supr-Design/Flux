@@ -75,7 +75,7 @@ export class CorePlayerController implements PlayerPublicCore {
     startupMode: 'balanced',
     startupStrategy: 'balanced',
     startupBufferSeconds: 1.2,
-    firstSegmentPrefetch: false,
+    firstSegmentPrefetch: true,
     manifestFastPath: false
   };
   private abr: Required<AbrConfig> = {
@@ -102,7 +102,7 @@ export class CorePlayerController implements PlayerPublicCore {
       startupMode: config?.startupMode ?? 'balanced',
       startupStrategy: config?.startupStrategy ?? 'balanced',
       startupBufferSeconds: config?.startupBufferSeconds ?? 1.2,
-      firstSegmentPrefetch: config?.firstSegmentPrefetch ?? false,
+      firstSegmentPrefetch: config?.firstSegmentPrefetch ?? true,
       manifestFastPath: config?.manifestFastPath ?? false
     };
     this.bus.emit('performance:updated', this.performance);

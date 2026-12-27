@@ -2,10 +2,10 @@ import { expect, test, vi } from 'vitest';
 import type { HlsConfig } from 'hls.js';
 import { firstSegmentLoader } from './firstSegment';
 
-function fixture(live = false, encrypted = false, sameFile = false, url = 'movie.mp4') {
+function fixture(live = false, encrypted = false, sameFile = false, url = 'movie.mp4', parallel = true, end = 400) {
   const init = { type: 'main', sn: 'initSegment', level: 0 };
   const frag = { type: 'main', sn: 0, url, initSegment: init, encrypted,
-    byteRangeStartOffset: 200, byteRangeEndOffset: 400 };
+    byteRangeStartOffset: 200, byteRangeEndOffset: end };
   const load = vi.fn();
   const destroy = vi.fn();
   // Use prototype methods so the subclass can intercept normal engine requests.
@@ -14,7 +14,7 @@ function fixture(live = false, encrypted = false, sameFile = false, url = 'movie
     destroy() { destroy(); }
     stats = {};
   }
-  const { FirstLoader, clear } = firstSegmentLoader(Base, () => ({ live, fragments: [frag] }));
+  const { FirstLoader, clear } = firstSegmentLoader(Base, () => ({ live, fragments: [frag] }), undefined, parallel);
   const next = () => new FirstLoader({} as HlsConfig);
   const onSuccess = vi.fn();
   next().load({ frag: init, url: sameFile ? url : 'init.mp4', rangeStart: 0, rangeEnd: 100 }, {}, { onSuccess });
@@ -91,4 +91,10 @@ test('streams a complete initialization map before the media range finishes', as
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test('avoids competing parallel downloads on slow connections and large known ranges', () => {
+  expect(fixture(false, false, false, 'movie.mp4', false).load).toHaveBeenCalledTimes(1);
+  expect(fixture(false, false, false, 'movie.mp4', true, 2 ** 21).load).toHaveBeenCalledTimes(1);
+  expect(fixture(false, false, true, 'movie.mp4', false).load.mock.calls[0][0].rangeEnd).toBe(400);
 });

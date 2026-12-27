@@ -28,7 +28,8 @@ function sliceRange(data: Success, ctx: Context): Success {
 
 /** Overlap the first clear fMP4 request per track with EXT-X-MAP. Use the engine's own
  * loader and exact range semantics, even when the CDN disables caching. */
-export function firstSegmentLoader(Base: any, details: (level: number, track: string) => any): { FirstLoader: new (config: HlsConfig) => any; clear: () => void } {
+export function firstSegmentLoader(Base: any, details: (level: number, track: string) => any,
+  onMap?: (ctx: Context, data: Uint8Array) => void, parallel = true): { FirstLoader: new (config: HlsConfig) => any; clear: () => void } {
   const attempted = new Set<string>();
   const requests = new Map<string, Pending>();
 
@@ -94,6 +95,9 @@ export function firstSegmentLoader(Base: any, details: (level: number, track: st
         const previous = offset;
         offset += value.length;
         if (previous < init.rangeEnd! && offset >= init.rangeEnd!) {
+          if (range && offset < end && !control.signal.aborted) {
+            onMap?.(init, bytes.slice(0, init.rangeEnd));
+          }
           completeMap(sliceRange(snapshot(), init));
         }
       }
@@ -125,7 +129,10 @@ export function firstSegmentLoader(Base: any, details: (level: number, track: st
         const end = combinedEnd(ctx, media);
         if (!end) {
           super.load(ctx, cfg, cb);
-          requests.set(track, start(media, cfg, this.settings));
+          // Avoid competing with the map on slow links or duplicating a large unknown range.
+          if (parallel && media.url !== ctx.url && (media.rangeEnd ?? 0) - (media.rangeStart ?? 0) <= 1024 * 1024) {
+            requests.set(track, start(media, cfg, this.settings));
+          }
           return;
         }
         if (/^https?:/.test(ctx.url) && typeof ReadableStream !== 'undefined' && typeof fetch === 'function'

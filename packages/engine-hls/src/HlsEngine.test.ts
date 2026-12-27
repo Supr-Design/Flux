@@ -74,6 +74,33 @@ test('requests the first segment without waiting for the media source', async ()
   expect(FakeHls.instances[0].config.startFragPrefetch).toBe(true);
 });
 
+test('overlaps the first segment by default and honours an opt-out', async () => {
+  await startLevelFor(1);
+  expect(FakeHls.instances[0].config.fLoader).toBeTypeOf('function');
+
+  const engine = new HlsEngine();
+  await engine.preload({ default: FakeHls } as any);
+  engine.setRuntimeConfig({ performance: { firstSegmentPrefetch: false } });
+  engine.attach(document.createElement('video'));
+  await engine.load({ src: 'film.m3u8' });
+  expect(FakeHls.instances[1].config.fLoader).toBeUndefined();
+  await engine.destroy();
+});
+
+test.each(['drm', 'data saver'])('skips custom fragment loading for %s', async mode => {
+  vi.stubGlobal('navigator', {connection:{saveData:mode === 'data saver'}});
+  const engine = new HlsEngine();
+  try {
+    await engine.preload({default:FakeHls} as any);
+    engine.attach(document.createElement('video'));
+    await engine.load({src:'film.m3u8', drm:mode === 'drm' ? {} : undefined});
+    expect(FakeHls.instances[0].config.fLoader).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+    await engine.destroy();
+  }
+});
+
 test('releases audio waiting for the video timeline without a scheduler delay', async () => {
   const engine = new HlsEngine();
   await engine.preload({ default: FakeHls } as any);

@@ -1,3 +1,4 @@
+import { earlyInit } from './earlyInit';
 import { manifestLoader, type MasterRequest } from './manifestLoader';
 import { firstSegmentLoader } from './firstSegment';
 import type { BufferPolicy, IEngine, PlayerSource, EngineEvents } from '@flux/core';
@@ -18,6 +19,7 @@ export class HlsEngine implements IEngine {
   private video: HTMLVideoElement | null = null;
   private hls: any | null = null;
   private HlsCtor: any | null = null;
+  private chunkMetadata?: typeof import('hls.js').ChunkMetadata;
   private loadVersion = 0;
   private cancelPendingLoad?: () => void;
   private lastSource: PlayerSource | null = null;
@@ -35,7 +37,7 @@ export class HlsEngine implements IEngine {
     performance: {
       startupMode: 'balanced' as 'balanced' | 'fast-first-frame',
       startupBufferSeconds: 1.2,
-      firstSegmentPrefetch: false,
+      firstSegmentPrefetch: true,
       manifestFastPath: false
     },
     abr: {
@@ -60,7 +62,7 @@ export class HlsEngine implements IEngine {
       performance: {
         startupMode: config.performance?.startupMode ?? this.runtimeConfig.performance.startupMode,
         startupBufferSeconds: config.performance?.startupBufferSeconds ?? this.runtimeConfig.performance.startupBufferSeconds,
-        firstSegmentPrefetch: config.performance?.firstSegmentPrefetch ?? false,
+        firstSegmentPrefetch: config.performance?.firstSegmentPrefetch ?? true,
         manifestFastPath: config.performance?.manifestFastPath ?? this.runtimeConfig.performance.manifestFastPath
       },
       abr: {
@@ -81,7 +83,10 @@ export class HlsEngine implements IEngine {
 
   /** Pre-warm: import hls.js before load() is called so the library is JIT-compiled and ready. */
   async preload(library?: typeof import('hls.js')): Promise<void> {
-    if (library) this.HlsCtor = library.default;
+    if (library) {
+      this.HlsCtor = library.default;
+      this.chunkMetadata = library.ChunkMetadata;
+    }
     await this.ensureCtor();
   }
 
@@ -89,6 +94,7 @@ export class HlsEngine implements IEngine {
     if (!this.HlsCtor) {
       const mod = await import('hls.js');
       this.HlsCtor = mod.default;
+      this.chunkMetadata = mod.ChunkMetadata;
     }
     return this.HlsCtor;
   }
@@ -232,10 +238,17 @@ export class HlsEngine implements IEngine {
       this.startupAutoLevelCap = startLevel >= 0 ? startLevel : 0;
 
       const policy = this.bufferPolicy;
-      const preload = this.runtimeConfig.performance.firstSegmentPrefetch && !source.drm && !(navigator as any).connection?.saveData
+      const connection = (navigator as any).connection;
+      const parallel = !['slow-2g', '2g', '3g'].includes(connection?.effectiveType)
+        && !(connection?.downlink > 0 && connection.downlink < 1.5);
+      const init = earlyInit(this.chunkMetadata);
+      const preload = this.runtimeConfig.performance.firstSegmentPrefetch && !source.drm && !connection?.saveData
         ? firstSegmentLoader(HlsCtor.DefaultConfig.loader, (level, track) => track === 'audio'
           ? this.hls?.audioTracks[this.hls.audioTrack]?.details
-          : this.hls?.levels[level]?.details)
+          : this.hls?.levels[level]?.details,
+          (ctx, bytes) => {
+            if (version === this.loadVersion) init.receive(this.hls, ctx, bytes);
+          }, parallel)
         : undefined;
       const master = this.masterFor?.(source);
       this.hls = new HlsCtor({
@@ -267,7 +280,11 @@ export class HlsEngine implements IEngine {
       // the MediaSource/video-element initialization instead of serially after it.
       this.emit('telemetry', { name: 'manifest_request_started', at: Date.now() });
       this.emit('telemetry', { name: 'manifest_parse_started', at: Date.now() });
-      if (preload) this.hls.on(HlsCtor.Events.DESTROYING, preload.clear);
+      if (preload) {
+        this.hls.on(HlsCtor.Events.DESTROYING, preload.clear);
+        this.hls.on(HlsCtor.Events.BUFFER_CODECS, init.stop);
+        this.hls.on(HlsCtor.Events.DESTROYING, init.stop);
+      }
       this.hls.loadSource(source.src);
       this.hls.attachMedia(this.video!);
       if (startupMode === 'fast-first-frame' || startupProfile === 'fast') {
