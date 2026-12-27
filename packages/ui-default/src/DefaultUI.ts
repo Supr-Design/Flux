@@ -349,6 +349,7 @@ export class DefaultUI {
 
     this.listen(this.playBtn, 'click', togglePlay);
     this.listen(this.videoEl, 'click', togglePlay);
+    this.listen(this.videoEl, 'loadeddata', () => void this.syncThumbnailTrack(this.player.getState()));
 
     this.listen(this.muteBtn, 'click', () => {
       this.player.setMuted(!this.player.getState().muted);
@@ -743,21 +744,24 @@ export class DefaultUI {
     this.thumbnailCues = [];
     this.hideTimelineThumbnail();
 
-    if (!nextThumbnailVttUrl) {
+    this.thumbnailFetchAbort?.abort();
+    if (!nextThumbnailVttUrl || this.videoEl.readyState < 2) {
+      this.thumbnailVttUrl = null;
       return;
     }
 
-    this.thumbnailFetchAbort?.abort();
-    this.thumbnailFetchAbort = new AbortController();
+    const controller = this.thumbnailFetchAbort = new AbortController();
 
     try {
-      const response = await fetch(nextThumbnailVttUrl, { signal: this.thumbnailFetchAbort.signal });
+      const response = await fetch(nextThumbnailVttUrl, { signal: controller.signal });
       if (!response.ok) {
         throw new Error(`Failed to fetch thumbnail VTT: ${response.status}`);
       }
       const vttText = await response.text();
+      if (controller.signal.aborted) return;
       this.thumbnailCues = this.parseThumbnailVtt(vttText, nextThumbnailVttUrl);
     } catch (error) {
+      if (controller.signal.aborted) return;
       if ((error as Error).name !== 'AbortError') {
         console.warn('[DefaultUI] Unable to load thumbnail VTT', error);
       }
@@ -1051,7 +1055,7 @@ export class DefaultUI {
     if (state.selectedSubtitle === null && !state.availableSubtitles.some(track => track.selected)) {
       this.subtitleDisplay.replaceChildren();
     }
-    this.syncThumbnailTrack(state).catch((error) => {
+    if (this.thumbnailVttUrl || this.videoEl.readyState >= 2) this.syncThumbnailTrack(state).catch((error) => {
       console.warn('[DefaultUI] Thumbnail sync failed', error);
     });
 
