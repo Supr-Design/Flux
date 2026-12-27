@@ -1,3 +1,5 @@
+import type { Fragment } from 'hls.js';
+import { replacementRange } from './qualityReplacement';
 import { earlyInit } from './earlyInit';
 import { manifestLoader, type MasterRequest } from './manifestLoader';
 import { firstSegmentLoader } from './firstSegment';
@@ -210,6 +212,8 @@ export class HlsEngine implements IEngine {
       this.clearStartupUpswitchDelay();
       this.resetAppendQueueState();
       let firstFragRequested = false;
+      const bufferedVideo = new Map<number, Fragment>();
+      const arrival = new WeakMap<Fragment, number>();
       let firstFragReceived = false;
       let firstFragBuffered = false;
       const startupProfile = this.runtimeConfig.abr.startupProfile;
@@ -429,6 +433,7 @@ export class HlsEngine implements IEngine {
             elapsedMs: frag.stats.loading.end - frag.stats.loading.start,
             bitrate: level.bitrate
           });
+          if (decision && !decision.risk) arrival.set(frag, decision.seconds);
           if (decision?.changed) {
             hls.config.maxBufferLength = decision.target;
             hls.config.maxMaxBufferLength = decision.target;
@@ -462,7 +467,23 @@ export class HlsEngine implements IEngine {
         policy?.finish(frag);
         this.emit('telemetry', { name: 'inflight_abandoned', at: Date.now() });
       });
-      this.hls.on(HlsCtor.Events.FRAG_BUFFERED, () => {
+      this.hls.on(HlsCtor.Events.FRAG_BUFFERED, (_: unknown, data: any) => {
+        const frag: Fragment | undefined = data?.frag;
+        const hls = this.hls;
+        const video = this.video;
+        if (hls && video && version === this.loadVersion && frag?.type === 'main' && typeof frag.sn === 'number') {
+          for (const [sn, old] of bufferedVideo) if (old.end < video.currentTime) bufferedVideo.delete(sn);
+          bufferedVideo.set(frag.sn, frag);
+          const seconds = arrival.get(frag);
+          const range = seconds && hls.autoLevelEnabled && !video.paused && !video.seeking && !connection?.saveData
+            ? replacementRange(bufferedVideo.values(), frag, video.currentTime, seconds, video.playbackRate) : undefined;
+          if (range) {
+            for (const [sn, old] of bufferedVideo) if (old.end > range.startOffset && old.start < range.endOffset) bufferedVideo.delete(sn);
+            const type = hls.audioTracks.some((track: any) => track.url) ? 'video' : null;
+            hls.trigger(HlsCtor.Events.BUFFER_FLUSHING, { ...range, type });
+            this.emit('telemetry', { name: 'abr_buffer_replaced', at: Date.now(), data: { ...range, level: frag.level } });
+          }
+        }
         if (firstFragBuffered) {
           return;
         }
