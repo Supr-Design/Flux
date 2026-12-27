@@ -1,3 +1,4 @@
+import { trialOrder } from './utils/order';
 import { createAdapter } from './adapters';
 import {
   BenchmarkExecutionConfig,
@@ -29,29 +30,6 @@ const cpuBurn = (durationMs: number): Promise<void> => {
   });
 };
 
-const extractFluxStartup = (startup: Record<string, unknown> | null): Partial<BenchmarkRunStartup> => {
-  if (!startup) return {};
-  const num = (key: string): number | null => {
-    const value = startup[key];
-    return typeof value === 'number' ? value : null;
-  };
-
-  return {
-    player_created_at: num('playerCreatedAt') ?? Date.now(),
-    source_load_requested_at: num('sourceLoadRequestedAt'),
-    manifest_request_started_at: num('manifestRequestStartedAt'),
-    manifest_received_at: num('manifestReceivedAt'),
-    manifest_parse_started_at: num('manifestParseStartedAt'),
-    manifest_parse_completed_at: num('manifestParseCompletedAt'),
-    first_segment_request_started_at: num('firstSegmentRequestStartedAt'),
-    first_segment_received_at: num('firstSegmentReceivedAt'),
-    first_append_completed_at: num('firstAppendCompletedAt'),
-    play_called_at: num('playCalledAt'),
-    first_frame_at: num('firstFrameAt'),
-    startup_completed_at: num('startupCompletedAt')
-  };
-};
-
 export const runBenchmarkSuite = async (
   config: BenchmarkExecutionConfig,
   host: HTMLElement,
@@ -59,6 +37,10 @@ export const runBenchmarkSuite = async (
 ): Promise<BenchmarkRunResult[]> => {
   const source = scenarioToSource[config.scenario];
   const results: BenchmarkRunResult[] = [];
+  const orderSeed = config.orderSeed ?? crypto.getRandomValues(new Uint32Array(1))[0];
+  if (config.studioDiagnostic && (config.players.length !== 1 || config.players[0] !== 'flux')) {
+    throw new Error('Studio settings are for single-player diagnostics only');
+  }
 
   const players = config.players.filter(player => {
     if (player === 'hls.js') return source.typeHint === 'hls';
@@ -70,12 +52,16 @@ export const runBenchmarkSuite = async (
   });
   if (!players.length) throw new Error('No selected player supports this source');
   for (let iteration = 1; iteration <= config.iterations; iteration += 1) {
+    const order = trialOrder(players, iteration - 1, orderSeed);
     for (let index = 0; index < players.length; index++) {
-      const player = players[(index + iteration - 1) % players.length];
+      const player = order[index];
       const runId = `${config.scenario}-${player}-${Date.now()}-${iteration}`;
       onProgress?.(`Running ${player} | ${config.scenario} | iteration ${iteration}/${config.iterations}`);
 
-      const adapter = createAdapter(player as BenchmarkPlayer);
+      let hidden = document.hidden;
+      const observeVisibility = () => { hidden ||= document.hidden; };
+      document.addEventListener('visibilitychange', observeVisibility);
+      const protocol = config.studioDiagnostic ? 'studio-diagnostic' : 'defaults-v2';
       const startedAt = performance.timeOrigin + performance.now();
       const startupBase: BenchmarkRunStartup = {
         player_created_at: startedAt,
@@ -99,9 +85,9 @@ export const runBenchmarkSuite = async (
       const timeout = new Promise<never>((_, reject) => {
         timer = window.setTimeout(() => reject(new Error('Startup exceeded 30 seconds')), 30000);
       });
+      startupBase.source_load_requested_at = startedAt;
+      const adapter = createAdapter(player as BenchmarkPlayer, config.studioDiagnostic);
       try {
-        startupBase.source_load_requested_at = performance.timeOrigin + performance.now();
-
         const setup = adapter.setup(host, source);
 
         // Some SDKs create their media element asynchronously.
@@ -111,6 +97,11 @@ export const runBenchmarkSuite = async (
           throw new Error(`Adapter ${player} did not provide a video element`);
         }
 
+        const frameMethod = 'requestVideoFrameCallback' in HTMLVideoElement.prototype ? 'callback' : 'clock';
+        let playingMs: number | undefined;
+        video.addEventListener('playing', () => {
+          playingMs = performance.timeOrigin + performance.now() - startedAt;
+        }, { once: true });
         let metadataMs: number | undefined;
         let loadedDataMs: number | undefined;
         video.addEventListener('loadedmetadata', () => {
@@ -136,6 +127,7 @@ export const runBenchmarkSuite = async (
         startupBase.first_frame_at = firstFrameAt;
         startupBase.startup_completed_at = firstFrameAt;
 
+        const initialTime = video.currentTime;
         const shouldBurnCpu = config.scenario === 'cpu-pressure';
         if (shouldBurnCpu) {
           await Promise.all([
@@ -146,17 +138,8 @@ export const runBenchmarkSuite = async (
           await wait(config.playbackWindowMs);
         }
 
-        const fluxStartup = extractFluxStartup(adapter.getStartupMetrics?.() ?? null);
-        const startup = collector.buildStartup({
-          ...startupBase,
-          ...fluxStartup,
-          player_created_at: startupBase.player_created_at,
-          source_load_requested_at: startupBase.source_load_requested_at,
-          play_called_at: startupBase.play_called_at,
-          first_frame_at: startupBase.first_frame_at,
-          startup_completed_at: startupBase.startup_completed_at
-        });
-
+        const advancedSeconds = video.currentTime - initialTime;
+        const startup = collector.buildStartup(startupBase);
         const finalized = collector.finalize(startup.first_frame_at);
 
         results.push({
@@ -172,18 +155,12 @@ export const runBenchmarkSuite = async (
           startedAt,
           endedAt: Date.now(),
           startup,
-          playback: {
-            ...finalized.playback,
-            bitrate_over_time:
-              player === 'flux' && Array.isArray((adapter.getStartupMetrics?.() as any)?.bitrateOverTime)
-                ? (((adapter.getStartupMetrics?.() as any)?.bitrateOverTime as any[]) || [])
-                    .filter((row) => typeof row?.at === 'number' && typeof row?.bitrate === 'number')
-                    .map((row) => ({ at: row.at, bitrate: row.bitrate }))
-                : finalized.playback.bitrate_over_time
-          },
+          playback: finalized.playback,
+          protocol, orderSeed, slot: index, hidden, frameMethod, playingMs, advancedSeconds,
           mainThread: finalized.mainThread,
           diagnostics: {
             ...(adapter.getDiagnostics?.() ?? {}),
+            engineStartup: adapter.getStartupMetrics?.(),
             sessionTrace: adapter.getSessionTrace?.() ?? []
           },
           environment: readEnvironment(config.networkProfile, config.cacheMode)
@@ -193,12 +170,14 @@ export const runBenchmarkSuite = async (
           player, scenario: config.scenario, source: source.src, runId, iteration,
           cacheMode: config.cacheMode, networkProfile: config.networkProfile,
           startedAt, endedAt: Date.now(), startup: startupBase, playbackWindowMs: config.playbackWindowMs,
+          hidden, orderSeed, slot: index, protocol,
           failure: player === 'bitmovin' ? 'SDK playback failed' : String(error),
           ...collector.finalize(null), environment: readEnvironment(config.networkProfile, config.cacheMode)
         });
       } finally {
         window.clearTimeout(timer);
         timer = 0;
+        document.removeEventListener('visibilitychange', observeVisibility);
         await adapter.destroy();
         host.innerHTML = '';
       }

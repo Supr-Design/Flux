@@ -10,6 +10,7 @@ export class StreamingAdapter implements BenchmarkAdapter {
   constructor(public name: 'hls.js' | 'dash.js') {}
 
   async setup(container: HTMLElement, source: BenchmarkSource) {
+    this.video.preload = 'auto';
     this.video.muted = true;
     this.video.playsInline = true;
     container.replaceChildren(this.video);

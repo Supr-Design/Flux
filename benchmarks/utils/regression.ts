@@ -15,7 +15,7 @@ export function checkRegression(rows: BenchmarkRunResult[]) {
   if (!budget) throw new Error('Expected a matched performance scenario');
   const measure = (player: string) => {
     const data = rows.filter(r => r.player === player);
-    if (data.length < 7 || data.some(r => r.failure || r.initialHeight !== budget.height ||
+    if (data.length < 7 || data.some(r => r.failure || r.hidden || r.protocol === 'studio-diagnostic' || r.initialHeight !== budget.height ||
         r.networkProfile !== 'fast-4g' || r.cacheMode !== 'cold' || r.scenario !== scenario ||
         r.source !== rows[0].source || (r.playbackWindowMs ?? 0) < 1000 ||
         !Number.isFinite(r.startup.timeToFirstFrameMs) || r.startup.timeToFirstFrameMs! <= 0)) {

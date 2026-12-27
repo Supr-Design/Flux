@@ -105,6 +105,13 @@ export interface BenchmarkRunResult {
   mainThread: BenchmarkRunMainThread;
   failure?: string;
   initialHeight?: number;
+  protocol?: 'defaults-v2' | 'studio-diagnostic';
+  hidden?: boolean;
+  orderSeed?: number;
+  slot?: number;
+  frameMethod?: 'callback' | 'clock';
+  playingMs?: number;
+  advancedSeconds?: number;
   metadataMs?: number;
   loadedDataMs?: number;
   metadataToFrameMs?: number;
@@ -120,6 +127,8 @@ export interface BenchmarkExecutionConfig {
   cacheMode: BenchmarkCacheMode;
   networkProfile: BenchmarkNetworkProfile;
   autoplayMuted: boolean;
+  studioDiagnostic?: boolean;
+  orderSeed?: number;
   playbackWindowMs: number;
 }
 

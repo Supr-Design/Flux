@@ -3,6 +3,7 @@ import { BenchmarkAdapter, BenchmarkSource } from './types';
 
 export class FluxBenchmarkAdapter implements BenchmarkAdapter {
   name = 'flux';
+  constructor(private studioDiagnostic = false) {}
   private instance: any;
   private host: HTMLElement | null = null;
 
@@ -11,17 +12,19 @@ export class FluxBenchmarkAdapter implements BenchmarkAdapter {
     this.instance = createPlayer(container, {
       ui: { headless: true },
       devtools: false,
-      performance: {
-        startupMode: 'fast-first-frame',
-        startupStrategy: 'aggressive',
-        manifestFastPath: true,
-        firstSegmentPrefetch: true
-      },
-      abr: {
-        startupProfile: 'fast',
-        upgradeAggression: 'medium',
-        rebufferSafetyBias: 'high'
-      }
+      ...(this.studioDiagnostic ? {
+        performance: {
+          startupMode: 'fast-first-frame',
+          startupStrategy: 'aggressive',
+          manifestFastPath: true,
+          firstSegmentPrefetch: true
+        },
+        abr: {
+          startupProfile: 'fast',
+          upgradeAggression: 'medium',
+          rebufferSafetyBias: 'high'
+        }
+      } : {})
     } as any);
     // Await the load explicitly so play() can be called immediately after setup().
     await this.instance.load({

@@ -13,14 +13,15 @@ export default defineConfig({
   timeout: 1_200_000,
   use: {
     baseURL: 'http://localhost:5180',
-    trace: process.env.BENCH_BITMOVIN_KEY ? 'off' : 'retain-on-failure',
+    trace: 'off',
     actionTimeout: 1_200_000,
     navigationTimeout: 60_000
   },
   projects: [
     {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] }
+      name: process.env.BENCH_BROWSER === 'firefox' ? 'firefox' : 'chromium',
+      use: { ...devices[process.env.BENCH_BROWSER === 'firefox' ? 'Desktop Firefox' : 'Desktop Chrome'],
+        viewport: { width: 1280, height: 720 } }
     }
   ],
   webServer: {

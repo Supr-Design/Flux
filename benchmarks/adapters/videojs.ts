@@ -29,29 +29,11 @@ export class VideoJsBenchmarkAdapter implements BenchmarkAdapter {
       autoplay: false,
       muted: true,
       preload: 'auto',
-      fluid: true,
-      html5: {
-        vhs: {
-          enableLowInitialPlaylist: true
-        }
-      }
     });
 
     this.player.src({
       src: source.src,
       type: sourceType(source)
-    });
-
-    await new Promise<void>((resolve, reject) => {
-      const timeout = window.setTimeout(() => reject(new Error('Video.js setup timeout')), 20000);
-      this.player!.one('loadedmetadata', () => {
-        window.clearTimeout(timeout);
-        resolve();
-      });
-      this.player!.one('error', () => {
-        window.clearTimeout(timeout);
-        reject(this.player?.error() ?? new Error('Video.js failed to load source'));
-      });
     });
   }
 

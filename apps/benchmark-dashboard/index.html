@@ -20,7 +20,7 @@
           <select id="scenario">
             <option value="hls-vod">Sintel · HLS</option>
             <option value="dash-vod">Sintel · MPEG-DASH</option>
-            <option value="hls-matched">Sintel · HLS · 240p stereo only</option>
+            <option value="hls-matched" selected>Sintel · HLS · 240p stereo only</option>
             <option value="dash-matched">Sintel · DASH · 240p stereo only</option>
             <option value="dash-indexed">Sintel · DASH · inline segment index</option>
             <option value="dash-indexed-matched">Sintel · DASH · inline index · 240p stereo</option>
@@ -62,8 +62,8 @@
     <section>
       <h2>How to reproduce a run</h2>
       <p>Use a 240p stereo source to compare identical tracks. Keep this tab visible. The lab rotates player order, skips incompatible formats and uses your current connection and browser cache. It counts stalls after the first frame. CPU load starts during playback.</p>
-      <p>Rankings require 20 or more successful runs per player, matching initial resolutions and no failures. For controlled cold or warm cache tests, run the project locally with Chromium.</p>
-      <pre>BENCH_ITERATIONS=20 BENCH_NETWORK=fast-4g BENCH_CACHE=cold npm run benchmark:hls</pre>
+      <p>Browser runs share the cache and remain unranked. Hidden tabs can delay frame callbacks. For a controlled comparison, use the automated runner with a fresh session per attempt and a fixed rendition.</p>
+      <pre>BENCH_SCENARIO=hls-matched BENCH_ITERATIONS=30 BENCH_WINDOW_MS=1000 npm run benchmark</pre>
     </section>
   </main>
   <script type="module" src="./main.ts"></script>

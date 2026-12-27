@@ -44,23 +44,14 @@ const summarize = (rows: BenchmarkRunResult[]): MetricPack => {
 };
 
 const verdictFor = (flux: MetricPack, baseline: MetricPack): BenchmarkComparisonRow['verdict'] => {
-  const fluxBetterMedian = flux.ttf.median <= baseline.ttf.median * 0.97;
-  const fluxBetterP95 = flux.ttf.p95 <= baseline.ttf.p95 * 0.97;
-  const fluxBetterRebuffer = flux.rebuffer.mean <= baseline.rebuffer.mean;
-  const fluxBetterLongTask = flux.longTask.mean <= baseline.longTask.mean * 1.05;
-
-  if (fluxBetterMedian && fluxBetterP95 && fluxBetterRebuffer && fluxBetterLongTask) {
-    return 'WIN';
-  }
-
-  const nearMedian = Math.abs(flux.ttf.median - baseline.ttf.median) <= baseline.ttf.median * 0.05;
-  const nearP95 = Math.abs(flux.ttf.p95 - baseline.ttf.p95) <= baseline.ttf.p95 * 0.05;
-  if (nearMedian && nearP95) {
-    return 'TIE';
-  }
-
-  if (baseline.ttf.median <= flux.ttf.median * 0.97 && baseline.ttf.p95 <= flux.ttf.p95 * 0.97
-      && baseline.rebuffer.mean <= flux.rebuffer.mean && baseline.longTask.mean <= flux.longTask.mean * 1.05) return 'LOSE';
+  const better = (a: MetricPack, b: MetricPack) =>
+    a.ttf.median <= b.ttf.median * 0.97 && a.ttf.p95 <= b.ttf.p95 * 0.97 &&
+    a.rebuffer.mean <= b.rebuffer.mean && a.longTask.mean <= b.longTask.mean * 1.05;
+  if (better(flux, baseline)) return 'WIN';
+  if (better(baseline, flux)) return 'LOSE';
+  const near = (a: number, b: number) => Math.max(a, b) <= Math.min(a, b) * 1.05;
+  if (near(flux.ttf.median, baseline.ttf.median) && near(flux.ttf.p95, baseline.ttf.p95)
+      && near(flux.rebuffer.mean, baseline.rebuffer.mean) && near(flux.longTask.mean, baseline.longTask.mean)) return 'TIE';
   return 'UNRANKED';
 };
 
@@ -92,8 +83,20 @@ export const buildComparisonReport = (rows: BenchmarkRunResult[]): {
       if (!baselineMetrics) continue;
 
       const pair = rows.filter(r => r.scenario === scenario && (r.player === 'flux' || r.player === baseline));
-      const comparable = fluxMetrics.ttf.count >= 20 && fluxMetrics.ttf.count === baselineMetrics.ttf.count
-        && pair.every(r => !r.failure && (r.playbackWindowMs ?? 0) >= 1000 && r.initialHeight && r.initialHeight === pair[0].initialHeight
+      const reference = pair[0];
+      const slots = (player: BenchmarkPlayer) => pair.filter(r => r.player === player)
+        .map(r => r.slot).sort().join(',');
+      const comparable = ['hls-matched', 'dash-matched', 'dash-indexed-matched', 'mp4-progressive'].includes(scenario)
+        && reference.cacheMode !== 'session' && slots('flux') === slots(baseline)
+        && pair.length === 2 * fluxMetrics.ttf.count
+        && fluxMetrics.ttf.count >= 20 && fluxMetrics.ttf.count === baselineMetrics.ttf.count
+        && pair.every(r => !r.failure && r.protocol === 'defaults-v2' && r.hidden === false
+          && r.frameMethod === 'callback' && (r.advancedSeconds ?? 0) > 0
+          && r.slot !== undefined && r.orderSeed === reference.orderSeed
+          && r.environment.browser === reference.environment.browser
+          && r.environment.viewport.width === reference.environment.viewport.width
+          && r.environment.viewport.height === reference.environment.viewport.height
+          && (r.playbackWindowMs ?? 0) >= 1000 && r.initialHeight && r.initialHeight === pair[0].initialHeight
           && r.cacheMode === pair[0].cacheMode && r.networkProfile === pair[0].networkProfile
           && r.source === pair[0].source && r.playbackWindowMs === pair[0].playbackWindowMs);
       comparisons.push({

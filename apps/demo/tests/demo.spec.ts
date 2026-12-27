@@ -300,11 +300,11 @@ test('a delayed HLS segment expands the buffer before quality recovery', async (
     await route.continue();
   });
   await page.locator('#iterations').fill('1');
-  await page.locator('#playbackWindow').fill('5000');
-  for (const name of ['videojs', 'shaka', 'native', 'hls.js']) await page.locator('input[value="' + name + '"]').uncheck();
-  await page.locator('#runBtn').click();
-  await expect(page.locator('#status')).toContainText('1 run · 0 failed', { timeout: 15000 });
-  const [result] = JSON.parse((await page.locator('#raw').textContent())!);
+  await page.waitForFunction(() => !!(window as any).__fluxBenchmark);
+  const { results: [result] } = await page.evaluate(() => (window as any).__fluxBenchmark.runBenchmarks({
+    players: ['flux'], scenario: 'hls-vod', iterations: 1, playbackWindowMs: 5000, studioDiagnostic: true
+  }));
+  expect(result.failure).toBeUndefined();
   const trace = result.diagnostics.sessionTrace;
   expect(trace.some((e: any) => e.event === 'inflight_risk')).toBe(true);
   const targets = trace.filter((e: any) => e.event === 'buffer_prediction' && e.payload.changed);

@@ -1,3 +1,4 @@
+import { trialOrder } from '../../benchmarks/utils/order';
 import { checkRegression } from '../../benchmarks/utils/regression';
 import { expect, test, type Page } from '@playwright/test';
 import { buildComparisonReport } from '../../benchmarks/utils/report';
@@ -13,6 +14,7 @@ const networkPresets: Record<NetworkProfile, { latency: number; down: number; up
   poor: { latency: 400, down: 700 * 1024 / 8, up: 300 * 1024 / 8, connectionType: 'cellular2g' }
 };
 
+const orderSeed = Number(process.env.BENCH_SEED ?? 20261227);
 const scenario = (process.env.BENCH_SCENARIO as BenchmarkScenarioId | undefined) ??
   (process.env.BENCH_GATE === '1' ? 'hls-matched' : 'hls-vod');
 const networkProfile = (process.env.BENCH_NETWORK as NetworkProfile | undefined) ??
@@ -35,8 +37,9 @@ if (!Number.isInteger(playbackWindowMs) || playbackWindowMs < 100 || playbackWin
 }
 
 async function prepare(page: Page, player: BenchmarkPlayer) {
-  const session = await page.context().newCDPSession(page);
-  await session.send('Network.enable');
+  const session = page.context().browser()?.browserType().name() === 'chromium'
+    ? await page.context().newCDPSession(page) : null;
+  await session?.send('Network.enable');
   await page.goto('/');
   await page.waitForFunction(() => !!(window as any).__fluxBenchmark);
   if (player === 'bitmovin') {
@@ -48,12 +51,13 @@ async function prepare(page: Page, player: BenchmarkPlayer) {
   }
   const throttle = networkPresets[networkProfile];
   if (throttle) {
+    if (!session) throw new Error('Network simulation requires Chromium');
     await session.send('Network.emulateNetworkConditions', {
       offline: false, latency: throttle.latency, downloadThroughput: throttle.down,
       uploadThroughput: throttle.up, connectionType: throttle.connectionType
     });
   }
-  if (cacheMode === 'cold') await session.send('Network.clearBrowserCache');
+  if (cacheMode === 'cold') await session?.send('Network.clearBrowserCache');
 }
 
 async function measure(page: Page, player: BenchmarkPlayer): Promise<BenchmarkRunResult> {
@@ -75,7 +79,7 @@ async function measure(page: Page, player: BenchmarkPlayer): Promise<BenchmarkRu
 }
 
 test('benchmark suite end-to-end', async ({ browser, page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Network throttling uses Chromium CDP.');
+  if (browserName !== 'chromium' && networkProfile !== 'unthrottled') throw new Error('Use unthrottled on Firefox');
   const mime = scenario.startsWith('dash') ? 'application/dash+xml'
     : scenario === 'mp4-progressive' ? 'video/mp4' : 'application/vnd.apple.mpegurl';
   const native = await page.evaluate(type => !!document.createElement('video').canPlayType(type), mime);
@@ -89,8 +93,9 @@ test('benchmark suite end-to-end', async ({ browser, page, browserName }) => {
   test.setTimeout(60000 + compatible.length * iterations * (40000 + playbackWindowMs * 2));
   const results: BenchmarkRunResult[] = [];
   for (let round = 0; round < iterations; round++) {
+    const order = trialOrder(compatible, round, orderSeed);
     for (let i = 0; i < compatible.length; i++) {
-      const player = compatible[(round + i) % compatible.length];
+      const player = order[i];
       // Chromium's media cache can survive Network.clearBrowserCache. Give
       // every attempt its own session and warm only the player being measured.
       const dedicated = restartBrowser ? await browser.browserType().launch() : undefined;
@@ -103,7 +108,8 @@ test('benchmark suite end-to-end', async ({ browser, page, browserName }) => {
           if (warmup.failure) throw new Error('Warm-up failed for ' + player + ' ' + warmup.failure);
         }
         const result = await measure(trial, player);
-        results.push({ ...result, iteration: round + 1 });
+        results.push({ ...result, iteration: round + 1, orderSeed, slot: i });
+        if (i === compatible.length - 1) console.log('Round', round + 1, 'of', iterations);
       } finally {
         if (dedicated) await dedicated.close();
         else await context.close();
@@ -117,7 +123,7 @@ test('benchmark suite end-to-end', async ({ browser, page, browserName }) => {
   const outDir = path.join(process.cwd(), 'benchmarks', 'results');
   await fs.mkdir(outDir, { recursive: true });
 
-  const tag = `${Date.now()}-${scenario}-${networkProfile}-${cacheMode}${restartBrowser ? "-restart" : ""}`;
+  const tag = `${Date.now()}-${scenario}-${browserName}-${networkProfile}-${cacheMode}${restartBrowser ? "-restart" : ""}`;
   const resultPath = path.join(outDir, `benchmark-${tag}.json`);
   const reportPath = path.join(outDir, `benchmark-report-${tag}.json`);
 

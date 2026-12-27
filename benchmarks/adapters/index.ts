@@ -5,13 +5,13 @@ import { ShakaBenchmarkAdapter } from './shaka';
 import { VideoJsBenchmarkAdapter } from './videojs';
 import { BenchmarkAdapter, BenchmarkPlayer } from './types';
 
-export const createAdapter = (player: BenchmarkPlayer): BenchmarkAdapter => {
+export const createAdapter = (player: BenchmarkPlayer, studioDiagnostic = false): BenchmarkAdapter => {
   switch (player) {
     case 'hls.js':
     case 'dash.js': return new StreamingAdapter(player);
     case 'bitmovin': return new BitmovinAdapter();
     case 'flux':
-      return new FluxBenchmarkAdapter();
+      return new FluxBenchmarkAdapter(studioDiagnostic);
     case 'videojs':
       return new VideoJsBenchmarkAdapter();
     case 'shaka':

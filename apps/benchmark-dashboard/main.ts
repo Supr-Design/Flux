@@ -125,8 +125,10 @@ const runBenchmarks = async (override?: Partial<BenchmarkExecutionConfig>) => {
   renderComparison(lastReport);
   rawEl.textContent = JSON.stringify(results, null, 2);
   exportBtn.disabled = exportReportBtn.disabled = false;
+  const hidden = results.filter(r => r.hidden).length;
   const skipped = config.players.filter(p => !results.some(r => r.player === p));
   statusEl.textContent = `Completed ${results.length} ${results.length === 1 ? "run" : "runs"} · ${results.filter(r => r.failure).length} failed`
+    + (hidden ? ` · ${hidden} affected by a hidden tab. Repeat in the foreground.` : '')
     + (skipped.length ? ` · Skipped ${skipped.join(', ')}` : '');
   runBtn.disabled = false;
 
@@ -170,7 +172,9 @@ declare global {
 
 // Load all player code before enabling timing. No media or engine instances are warmed here.
 runBtn.disabled = true;
-await Promise.all([import('@flux/engine-hls'), import('@flux/engine-dash')]);
+await Promise.all([
+  import('@flux/engine-hls'), import('@flux/engine-dash'), import('hls.js'), import('dashjs')
+]);
 runBtn.disabled = false;
 window.__fluxBenchmark = {
   runBenchmarks,
