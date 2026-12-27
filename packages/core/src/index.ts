@@ -1,3 +1,5 @@
+import { BufferPolicy } from './BufferPolicy';
+export type { BufferPolicy };
 export * from './types';
 export * from './PlayerState';
 export * from './EventBus';
@@ -73,6 +75,7 @@ export class CorePlayerController implements PlayerPublicCore {
     startupMode: 'balanced',
     startupStrategy: 'balanced',
     startupBufferSeconds: 1.2,
+    firstSegmentPrefetch: false,
     manifestFastPath: false
   };
   private abr: Required<AbrConfig> = {
@@ -99,6 +102,7 @@ export class CorePlayerController implements PlayerPublicCore {
       startupMode: config?.startupMode ?? 'balanced',
       startupStrategy: config?.startupStrategy ?? 'balanced',
       startupBufferSeconds: config?.startupBufferSeconds ?? 1.2,
+      firstSegmentPrefetch: config?.firstSegmentPrefetch ?? false,
       manifestFastPath: config?.manifestFastPath ?? false
     };
     this.bus.emit('performance:updated', this.performance);
@@ -177,6 +181,7 @@ export class CorePlayerController implements PlayerPublicCore {
     this.currentEngine = engine;
     (this.currentEngine as any).setRuntimeConfig?.({
       performance: this.performance,
+      bufferPolicy: new BufferPolicy(this.abr.rebufferSafetyBias),
       abr: this.abr
     });
     this.pendingSeekTime = null;

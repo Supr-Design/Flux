@@ -66,6 +66,8 @@ export interface PerformanceConfig {
   startupStrategy?: 'aggressive' | 'balanced' | 'safe';
   startupBufferSeconds?: number;
   manifestFastPath?: boolean;
+  /** Overlap HLS fMP4 initialization and first media ranges. Off by default. */
+  firstSegmentPrefetch?: boolean;
 }
 
 export interface AbrConfig {
