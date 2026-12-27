@@ -1,5 +1,4 @@
 import videojs from 'video.js';
-import 'videojs-contrib-dash';
 import type Player from 'video.js/dist/types/player';
 import { BenchmarkAdapter, BenchmarkSource } from './types';
 

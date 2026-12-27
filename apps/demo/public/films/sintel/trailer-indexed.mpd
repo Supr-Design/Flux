@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--Generated with https://github.com/shaka-project/shaka-packager version v3.9.3-0a8ba4f-release-->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="urn:mpeg:dash:schema:mpd:2011 DASH-MPD.xsd" profiles="urn:mpeg:dash:profile:isoff-main:2011" minBufferTime="PT2S" type="static" mediaPresentationDuration="PT52.208332S">
+  <Period id="0">
+    <AdaptationSet id="1" contentType="video" maxWidth="854" maxHeight="480" frameRate="12288/512" subsegmentAlignment="true">
+      <Representation id="0" bandwidth="378224" codecs="avc1.640015" mimeType="video/mp4" sar="1:1" width="428" height="240">
+        <SegmentList timescale="12288">
+          <Initialization sourceURL="v240.mp4" range="0-875"/>
+          <SegmentTimeline>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="2560"/>
+          </SegmentTimeline>
+          <SegmentURL media="v240.mp4" mediaRange="1076-59672"/>
+          <SegmentURL media="v240.mp4" mediaRange="59673-152837"/>
+          <SegmentURL media="v240.mp4" mediaRange="152838-189668"/>
+          <SegmentURL media="v240.mp4" mediaRange="189669-255177"/>
+          <SegmentURL media="v240.mp4" mediaRange="255178-364187"/>
+          <SegmentURL media="v240.mp4" mediaRange="364188-501856"/>
+          <SegmentURL media="v240.mp4" mediaRange="501857-672951"/>
+          <SegmentURL media="v240.mp4" mediaRange="672952-862063"/>
+          <SegmentURL media="v240.mp4" mediaRange="862064-959184"/>
+          <SegmentURL media="v240.mp4" mediaRange="959185-1015368"/>
+          <SegmentURL media="v240.mp4" mediaRange="1015369-1068939"/>
+          <SegmentURL media="v240.mp4" mediaRange="1068940-1088036"/>
+          <SegmentURL media="v240.mp4" mediaRange="1088037-1100004"/>
+          <SegmentURL media="v240.mp4" mediaRange="1100005-1100292"/>
+        </SegmentList>
+      </Representation>
+      <Representation id="1" bandwidth="669466" codecs="avc1.64001e" mimeType="video/mp4" sar="1:1" width="640" height="360">
+        <SegmentList timescale="12288">
+          <Initialization sourceURL="v360.mp4" range="0-876"/>
+          <SegmentTimeline>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="2560"/>
+          </SegmentTimeline>
+          <SegmentURL media="v360.mp4" mediaRange="1077-120685"/>
+          <SegmentURL media="v360.mp4" mediaRange="120686-299228"/>
+          <SegmentURL media="v360.mp4" mediaRange="299229-365209"/>
+          <SegmentURL media="v360.mp4" mediaRange="365210-496908"/>
+          <SegmentURL media="v360.mp4" mediaRange="496909-692207"/>
+          <SegmentURL media="v360.mp4" mediaRange="692208-940828"/>
+          <SegmentURL media="v360.mp4" mediaRange="940829-1247604"/>
+          <SegmentURL media="v360.mp4" mediaRange="1247605-1582337"/>
+          <SegmentURL media="v360.mp4" mediaRange="1582338-1763380"/>
+          <SegmentURL media="v360.mp4" mediaRange="1763381-1872725"/>
+          <SegmentURL media="v360.mp4" mediaRange="1872726-1968605"/>
+          <SegmentURL media="v360.mp4" mediaRange="1968606-1992670"/>
+          <SegmentURL media="v360.mp4" mediaRange="1992671-2012307"/>
+          <SegmentURL media="v360.mp4" mediaRange="2012308-2012635"/>
+        </SegmentList>
+      </Representation>
+      <Representation id="2" bandwidth="1050884" codecs="avc1.64001e" mimeType="video/mp4" sar="1:1" width="854" height="480">
+        <SegmentList timescale="12288">
+          <Initialization sourceURL="v480.mp4" range="0-876"/>
+          <SegmentTimeline>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="49152"/>
+            <S d="2560"/>
+          </SegmentTimeline>
+          <SegmentURL media="v480.mp4" mediaRange="1077-201982"/>
+          <SegmentURL media="v480.mp4" mediaRange="201983-506651"/>
+          <SegmentURL media="v480.mp4" mediaRange="506652-616615"/>
+          <SegmentURL media="v480.mp4" mediaRange="616616-870486"/>
+          <SegmentURL media="v480.mp4" mediaRange="870487-1203415"/>
+          <SegmentURL media="v480.mp4" mediaRange="1203416-1615197"/>
+          <SegmentURL media="v480.mp4" mediaRange="1615198-2101896"/>
+          <SegmentURL media="v480.mp4" mediaRange="2101897-2627338"/>
+          <SegmentURL media="v480.mp4" mediaRange="2627339-2926106"/>
+          <SegmentURL media="v480.mp4" mediaRange="2926107-3125497"/>
+          <SegmentURL media="v480.mp4" mediaRange="3125498-3282818"/>
+          <SegmentURL media="v480.mp4" mediaRange="3282819-3314549"/>
+          <SegmentURL media="v480.mp4" mediaRange="3314550-3340937"/>
+          <SegmentURL media="v480.mp4" mediaRange="3340938-3341318"/>
+        </SegmentList>
+      </Representation>
+    </AdaptationSet>
+    <AdaptationSet id="0" contentType="audio" lang="en" subsegmentStartsWithSAP="1" subsegmentAlignment="true">
+      <Representation id="3" bandwidth="133190" codecs="mp4a.40.2" mimeType="audio/mp4" audioSamplingRate="48000">
+        <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2"/>
+        <SegmentList timescale="48000">
+          <Initialization sourceURL="Stereo.mp4" range="0-767"/>
+          <SegmentTimeline>
+            <S d="192512"/>
+            <S d="191488"/>
+            <S d="192512"/>
+            <S d="191488"/>
+            <S d="192512"/>
+            <S d="191488"/>
+            <S d="192512"/>
+            <S d="191488"/>
+            <S d="192512"/>
+            <S d="191488"/>
+            <S d="192512"/>
+            <S d="191488"/>
+            <S d="189440"/>
+          </SegmentTimeline>
+          <SegmentURL media="Stereo.mp4" mediaRange="956-64454"/>
+          <SegmentURL media="Stereo.mp4" mediaRange="64455-130871"/>
+          <SegmentURL media="Stereo.mp4" mediaRange="130872-194984"/>
+          <SegmentURL media="Stereo.mp4" mediaRange="194985-260564"/>
+          <SegmentURL media="Stereo.mp4" mediaRange="260565-325681"/>
+          <SegmentURL media="Stereo.mp4" mediaRange="325682-389373"/>
+          <SegmentURL media="Stereo.mp4" mediaRange="389374-455090"/>
+          <SegmentURL media="Stereo.mp4" mediaRange="455091-519075"/>
+          <SegmentURL media="Stereo.mp4" mediaRange="519076-584919"/>
+          <SegmentURL media="Stereo.mp4" mediaRange="584920-648589"/>
+          <SegmentURL media="Stereo.mp4" mediaRange="648590-713220"/>
+          <SegmentURL media="Stereo.mp4" mediaRange="713221-779505"/>
+          <SegmentURL media="Stereo.mp4" mediaRange="779506-834718"/>
+        </SegmentList>
+      </Representation>
+      <Representation id="4" bandwidth="58392" codecs="mp4a.40.2" mimeType="audio/mp4" audioSamplingRate="48000">
+        <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="1"/>
+        <SegmentList timescale="48000">
+          <Initialization sourceURL="Mono.mp4" range="0-796"/>
+          <SegmentTimeline>
+            <S d="192512"/>
+            <S d="191488"/>
+            <S d="192512"/>
+            <S d="191488"/>
+            <S d="192512"/>
+            <S d="191488"/>
+            <S d="192512"/>
+            <S d="191488"/>
+            <S d="192512"/>
+            <S d="191488"/>
+            <S d="192512"/>
+            <S d="191488"/>
+            <S d="189440"/>
+          </SegmentTimeline>
+          <SegmentURL media="Mono.mp4" mediaRange="985-30156"/>
+          <SegmentURL media="Mono.mp4" mediaRange="30157-59047"/>
+          <SegmentURL media="Mono.mp4" mediaRange="59048-88144"/>
+          <SegmentURL media="Mono.mp4" mediaRange="88145-117045"/>
+          <SegmentURL media="Mono.mp4" mediaRange="117046-146138"/>
+          <SegmentURL media="Mono.mp4" mediaRange="146139-175256"/>
+          <SegmentURL media="Mono.mp4" mediaRange="175257-204303"/>
+          <SegmentURL media="Mono.mp4" mediaRange="204304-233271"/>
+          <SegmentURL media="Mono.mp4" mediaRange="233272-262537"/>
+          <SegmentURL media="Mono.mp4" mediaRange="262538-291412"/>
+          <SegmentURL media="Mono.mp4" mediaRange="291413-320653"/>
+          <SegmentURL media="Mono.mp4" mediaRange="320654-349685"/>
+          <SegmentURL media="Mono.mp4" mediaRange="349686-377894"/>
+        </SegmentList>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

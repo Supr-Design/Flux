@@ -1,14 +1,18 @@
-export type BenchmarkPlayer = 'flux' | 'videojs' | 'shaka' | 'native';
+export type BenchmarkPlayer = 'flux' | 'videojs' | 'shaka' | 'native' | 'hls.js' | 'dash.js' | 'bitmovin';
 
 export type BenchmarkScenarioId =
   | 'mp4-progressive'
   | 'hls-vod'
+  | 'hls-matched'
+  | 'dash-matched'
+  | 'dash-indexed'
+  | 'dash-indexed-matched'
   | 'dash-vod'
   | 'hls-live'
   | 'throttled-network'
   | 'cpu-pressure';
 
-export type BenchmarkCacheMode = 'cold' | 'warm';
+export type BenchmarkCacheMode = 'cold' | 'warm' | 'session';
 
 export type BenchmarkNetworkProfile = 'unthrottled' | 'fast-4g' | 'slow-4g' | 'poor';
 
@@ -99,6 +103,12 @@ export interface BenchmarkRunResult {
   startup: BenchmarkRunStartup;
   playback: BenchmarkRunPlayback;
   mainThread: BenchmarkRunMainThread;
+  failure?: string;
+  initialHeight?: number;
+  metadataMs?: number;
+  loadedDataMs?: number;
+  metadataToFrameMs?: number;
+  playbackWindowMs?: number;
   diagnostics?: Record<string, unknown>;
   environment: BenchmarkEnvironment;
 }
@@ -135,5 +145,5 @@ export interface BenchmarkComparisonRow {
   baselineRebufferMean: number;
   fluxLongTaskMean: number;
   baselineLongTaskMean: number;
-  verdict: 'WIN' | 'TIE' | 'LOSE';
+  verdict: 'WIN' | 'TIE' | 'LOSE' | 'UNRANKED';
 }

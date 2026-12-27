@@ -1,3 +1,4 @@
+import { StreamingAdapter, BitmovinAdapter } from './streaming';
 import { FluxBenchmarkAdapter } from './flux';
 import { NativeBenchmarkAdapter } from './native';
 import { ShakaBenchmarkAdapter } from './shaka';
@@ -6,6 +7,9 @@ import { BenchmarkAdapter, BenchmarkPlayer } from './types';
 
 export const createAdapter = (player: BenchmarkPlayer): BenchmarkAdapter => {
   switch (player) {
+    case 'hls.js':
+    case 'dash.js': return new StreamingAdapter(player);
+    case 'bitmovin': return new BitmovinAdapter();
     case 'flux':
       return new FluxBenchmarkAdapter();
     case 'videojs':
