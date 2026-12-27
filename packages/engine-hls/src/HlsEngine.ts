@@ -423,6 +423,7 @@ export class HlsEngine implements IEngine {
         const level = hls?.levels[frag.level];
         if (video && !video.seeking && frag.type === 'main' && frag.sn !== 'initSegment'
             && level?.details?.live === false && version === this.loadVersion) {
+          if (hls.levels.length > 1) policy?.enableAdaptiveReserve(video);
           const decision = policy?.observeVideo(video, {
             duration: frag.duration, bytes: frag.stats.loaded,
             elapsedMs: frag.stats.loading.end - frag.stats.loading.start,
@@ -434,6 +435,14 @@ export class HlsEngine implements IEngine {
           }
           if (decision?.changed || decision?.risk) {
             this.emit('telemetry', { name: 'buffer_prediction', at: Date.now(), data: decision });
+          }
+          if (decision?.recoveryBudget && !video.paused && hls.autoLevelEnabled &&
+              frag.level < hls.maxAutoLevel && hls.nextAutoLevel <= frag.level) {
+            const next = hls.levels[frag.level + 1];
+            if ((next?.maxBitrate || next?.bitrate) <= decision.recoveryBudget) {
+              hls.nextAutoLevel = frag.level + 1;
+              this.emit('telemetry', { name: 'abr_recovery', at: Date.now(), data: { from: frag.level, to: frag.level + 1 } });
+            }
           }
           if (decision?.downgrade && !video.paused && video.currentTime > 0.5 && hls.autoLevelEnabled
               && frag.level > 0 && Date.now() - this.lastRebufferDowngradeAt >= 4000) {

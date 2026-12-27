@@ -58,3 +58,25 @@ test('high safety keeps a larger cushion without exceeding the pressure limit', 
   policy.watch({}, () => ({ loaded: 0, total: 0 }), 0);
   expect(policy.check(mockPlayback(), 1000)?.target).toBe(48);
 });
+
+test('only suggests recovery once after sustained healthy transfers and sufficient buffer', () => {
+  const p = new BufferPolicy('high');
+  const healthy = { ...sample, ahead: 10 };
+  p.observe({ ...sample, elapsedMs: 6000 }, 0);
+  expect(p.observe(healthy, 1000)?.recoveryBudget).toBe(0);
+  expect(p.observe(healthy, 2000)?.recoveryBudget).toBe(0);
+  expect(p.observe(sample, 3000)?.recoveryBudget).toBe(0);
+  expect(p.observe(healthy, 4000)?.recoveryBudget).toBeGreaterThan(1000000);
+  expect(p.observe(healthy, 5000)?.recoveryBudget).toBe(0);
+});
+
+test('grows adaptive reserve only after playback and preserves low and high presets', () => {
+  const video = mockPlayback();
+  for (const [bias, base, reserve] of [['low',10,10], ['medium',16,32], ['high',36,36]] as const) {
+    const policy = new BufferPolicy(bias);
+    policy.enableAdaptiveReserve({...video,currentTime:0} as HTMLVideoElement);
+    expect(policy.observe(sample,0)?.target).toBe(base);
+    policy.enableAdaptiveReserve(video);
+    expect(policy.observe(sample,1000)?.target).toBe(reserve);
+  }
+});

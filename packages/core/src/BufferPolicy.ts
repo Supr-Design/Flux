@@ -53,15 +53,25 @@ export class BufferPolicy {
   private throughput = 0;
   private target = 0;
   private healthy = 0;
+  private recoveryFloor = Infinity;
+  private recovering = false;
   private protecting = false;
   private lastDrop = -Infinity;
 
-  private readonly base: number;
+  private base: number;
   private readonly margin: number;
 
   constructor(bias: 'low' | 'medium' | 'high') {
     this.base = { low: 10, medium: 16, high: 36 }[bias];
     this.margin = { low: 1.1, medium: 1.3, high: 1.5 }[bias];
+  }
+
+  // A short startup target can leave adaptive VOD exposed to a sustained drop.
+  // Grow only after actual playback, without increasing the low or high presets.
+  enableAdaptiveReserve(video: HTMLVideoElement) {
+    if (this.base !== 16 || video.paused || video.seeking || video.currentTime < 0.5 ||
+        (navigator as any).connection?.saveData) return;
+    this.base = 32;
   }
 
   get underPressure() {
@@ -88,12 +98,22 @@ export class BufferPolicy {
     const pressured = this.protecting || risk || seconds * rate * margin >= duration;
     this.protecting = false;
     this.healthy = pressured ? 0 : this.healthy + 1;
+    if (pressured) {
+      this.recovering = true;
+      this.recoveryFloor = Infinity;
+    } else if (this.recovering) {
+      this.recoveryFloor = Math.min(this.recoveryFloor, measured);
+    }
+    // One conservative step after a slowdown. Budget for audio and variable segment sizes.
+    const recoveryBudget = this.recovering && this.healthy >= 3 && deadline >= Math.max(8, 2 * duration)
+      ? Math.min(this.throughput, this.recoveryFloor) / (1.6 * rate) : 0;
+    if (recoveryBudget) this.recovering = false;
     const desired = pressured ? Math.min(48, base * 2) : base;
     const changed = desired > this.target || (desired < this.target && this.healthy >= 3);
     if (changed) this.target = desired;
     const downgrade = risk && now - this.lastDrop >= 4000;
     if (downgrade) this.lastDrop = now;
-    return { seconds, deadline, risk, downgrade, target: this.target, changed };
+    return { seconds, deadline, risk, downgrade, recoveryBudget, target: this.target, changed };
   }
 }
 

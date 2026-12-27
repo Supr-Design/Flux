@@ -257,6 +257,7 @@ export class DashEngine implements IEngine {
       const end = request?.endDate ?? request?.requestEndDate;
       if (!video || video.seeking || this.player !== player || request?.mediaType !== 'video'
           || request.type !== 'MediaSegment' || player.isDynamic() || !request.startDate || !end) return;
+      if (policy && this.getQualityLadder().length > 1) policy.enableAdaptiveReserve(video);
       const decision = policy?.observeVideo(video, {
         duration: request.duration, bytes: response?.byteLength,
         elapsedMs: Number(end) - Number(request.startDate),
@@ -265,6 +266,16 @@ export class DashEngine implements IEngine {
       if (decision?.changed) this.setBufferTarget(decision.target);
       if (decision?.changed || decision?.risk) {
         this.emit('telemetry', { name: 'buffer_prediction', at: Date.now(), data: decision });
+      }
+      if (decision?.recoveryBudget && !video.paused && player.getSettings().streaming?.abr?.autoSwitchBitrate?.video) {
+        const current = this.currentQualityIndex();
+        const ladder = this.getQualityLadder();
+        const next = ladder[current + 1];
+        if (current >= 0 && request.representation?.id === ladder[current].id &&
+            next?.bitrate > ladder[current].bitrate && next.bitrate <= decision.recoveryBudget) {
+          player.setRepresentationForTypeByIndex('video', current + 1, false);
+          this.emit('telemetry', { name: 'abr_recovery', at: Date.now(), data: { from: current, to: current + 1 } });
+        }
       }
       if (decision?.downgrade && !video.paused && Date.now() - this.lastRebufferDowngradeAt >= 4000) {
         this.rebufferAwareDowngrade();
@@ -368,6 +379,8 @@ export class DashEngine implements IEngine {
   }
 
   private setBufferTarget(target: number) {
+    // Raising bufferTimeDefault also makes dash.js choose lower quality. That is deliberate: in varied
+    // 3-minute network tests, settings that recovered quality sooner spent this reserve and froze.
     this.player?.updateSettings({ streaming: { buffer: {
       bufferTimeDefault: target, bufferTimeAtTopQuality: target, bufferTimeAtTopQualityLongForm: target
     } } });

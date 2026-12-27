@@ -101,6 +101,26 @@ test.each(['drm', 'data saver'])('skips custom fragment loading for %s', async m
   }
 });
 
+test.each([true, false])('only nudges recovery in automatic mode (auto=%s)', async auto => {
+  const engine = new HlsEngine();
+  const video = document.createElement('video');
+  Object.defineProperty(video, 'paused', {value:false});
+  await engine.preload({default:FakeHls} as any);
+  engine.setRuntimeConfig({bufferPolicy:{
+    finish:vi.fn(), enableAdaptiveReserve:vi.fn(), observeVideo:() => ({recoveryBudget:5})
+  } as any});
+  engine.attach(video);
+  FakeHls.levelCount = 3;
+  await engine.load({src:'film.m3u8'});
+  const hls = FakeHls.instances[0];
+  Object.assign(hls.levels[0], {details:{live:false}});
+  Object.assign(hls, {maxAutoLevel:2, nextAutoLevel:0, autoLevelEnabled:auto});
+  const frag = {type:'main', sn:2, level:0, duration:4, stats:{loaded:100,loading:{start:0,end:10}}};
+  for (const handler of hls.handlers.get('FRAG_LOADED')!) handler('FRAG_LOADED',{frag});
+  expect((hls as any).nextAutoLevel).toBe(auto ? 1 : 0);
+  await engine.destroy();
+});
+
 test('releases audio waiting for the video timeline without a scheduler delay', async () => {
   const engine = new HlsEngine();
   await engine.preload({ default: FakeHls } as any);
