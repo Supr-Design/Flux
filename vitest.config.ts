@@ -20,7 +20,7 @@ export default defineConfig({
     }
   },
   test: {
-    include: ['packages/*/src/**/*.test.ts'],
+    include: ['packages/*/src/**/*.test.ts', 'benchmarks/utils/*.test.ts'],
     exclude: ['**/node_modules/**', '**/dist/**', 'apps/**'],
   }
 });

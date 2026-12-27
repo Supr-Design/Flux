@@ -13,7 +13,7 @@ export default defineConfig({
   timeout: 1_200_000,
   use: {
     baseURL: 'http://localhost:5180',
-    trace: 'retain-on-failure',
+    trace: process.env.BENCH_BITMOVIN_KEY ? 'off' : 'retain-on-failure',
     actionTimeout: 1_200_000,
     navigationTimeout: 60_000
   },

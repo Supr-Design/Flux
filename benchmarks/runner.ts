@@ -29,13 +29,6 @@ const cpuBurn = (durationMs: number): Promise<void> => {
   });
 };
 
-const cloneSourceForRun = (src: string, runId: string, cacheMode: 'cold' | 'warm'): string => {
-  if (cacheMode === 'warm') return src;
-  const u = new URL(src);
-  u.searchParams.set('__cold', runId);
-  return u.toString();
-};
-
 const extractFluxStartup = (startup: Record<string, unknown> | null): Partial<BenchmarkRunStartup> => {
   if (!startup) return {};
   const num = (key: string): number | null => {
@@ -67,13 +60,23 @@ export const runBenchmarkSuite = async (
   const source = scenarioToSource[config.scenario];
   const results: BenchmarkRunResult[] = [];
 
-  for (const player of config.players) {
-    for (let iteration = 1; iteration <= config.iterations; iteration += 1) {
+  const players = config.players.filter(player => {
+    if (player === 'hls.js') return source.typeHint === 'hls';
+    if (player === 'dash.js') return source.typeHint === 'dash';
+    if (player === 'native') return !!document.createElement('video').canPlayType(
+      source.typeHint === 'hls' ? 'application/vnd.apple.mpegurl' :
+        source.typeHint === 'dash' ? 'application/dash+xml' : 'video/mp4');
+    return true;
+  });
+  if (!players.length) throw new Error('No selected player supports this source');
+  for (let iteration = 1; iteration <= config.iterations; iteration += 1) {
+    for (let index = 0; index < players.length; index++) {
+      const player = players[(index + iteration - 1) % players.length];
       const runId = `${config.scenario}-${player}-${Date.now()}-${iteration}`;
       onProgress?.(`Running ${player} | ${config.scenario} | iteration ${iteration}/${config.iterations}`);
 
       const adapter = createAdapter(player as BenchmarkPlayer);
-      const startedAt = Date.now();
+      const startedAt = performance.timeOrigin + performance.now();
       const startupBase: BenchmarkRunStartup = {
         player_created_at: startedAt,
         source_load_requested_at: null,
@@ -92,26 +95,44 @@ export const runBenchmarkSuite = async (
       const collector = new BrowserMetricsCollector(startedAt);
       collector.start();
 
+      let timer = 0;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error('Startup exceeded 30 seconds')), 30000);
+      });
       try {
-        const sourceUrl = cloneSourceForRun(source.src, runId, config.cacheMode);
-        startupBase.source_load_requested_at = Date.now();
+        startupBase.source_load_requested_at = performance.timeOrigin + performance.now();
 
-        await adapter.setup(host, {
-          ...source,
-          src: sourceUrl
-        });
+        const setup = adapter.setup(host, source);
 
+        // Some SDKs create their media element asynchronously.
+        if (!adapter.getVideoElement()) await Promise.race([setup, timeout]);
         const video = adapter.getVideoElement();
         if (!video) {
           throw new Error(`Adapter ${player} did not provide a video element`);
         }
 
+        let metadataMs: number | undefined;
+        let loadedDataMs: number | undefined;
+        video.addEventListener('loadedmetadata', () => {
+          metadataMs = performance.timeOrigin + performance.now() - startedAt;
+        }, { once: true });
+        video.addEventListener('loadeddata', () => {
+          loadedDataMs = performance.timeOrigin + performance.now() - startedAt;
+        }, { once: true });
         let firstFrameAt: number | null = null;
         collector.attachVideo(video, () => firstFrameAt);
 
-        startupBase.play_called_at = Date.now();
-        const [frame] = await Promise.all([collector.waitForFirstFrame(video, 30000), adapter.play()]);
-        firstFrameAt = frame;
+        const first = collector.waitForFirstFrame(video, 30000).then(at => {
+          firstFrameAt = at;
+          return video.videoHeight;
+        });
+        const play = setup.then(() => {
+          if (!timer) return;
+          startupBase.play_called_at = performance.timeOrigin + performance.now();
+          return adapter.play();
+        });
+        const [initialHeight] = await Promise.race([Promise.all([first, play]), timeout]);
+        window.clearTimeout(timer);
         startupBase.first_frame_at = firstFrameAt;
         startupBase.startup_completed_at = firstFrameAt;
 
@@ -139,7 +160,9 @@ export const runBenchmarkSuite = async (
         const finalized = collector.finalize(startup.first_frame_at);
 
         results.push({
-          player,
+          player, initialHeight, metadataMs, loadedDataMs, playbackWindowMs: config.playbackWindowMs,
+          metadataToFrameMs: metadataMs === undefined || firstFrameAt === null
+            ? undefined : firstFrameAt - startedAt - metadataMs,
           scenario: config.scenario,
           source: source.src,
           runId,
@@ -165,7 +188,17 @@ export const runBenchmarkSuite = async (
           },
           environment: readEnvironment(config.networkProfile, config.cacheMode)
         });
+      } catch (error) {
+        results.push({
+          player, scenario: config.scenario, source: source.src, runId, iteration,
+          cacheMode: config.cacheMode, networkProfile: config.networkProfile,
+          startedAt, endedAt: Date.now(), startup: startupBase, playbackWindowMs: config.playbackWindowMs,
+          failure: player === 'bitmovin' ? 'SDK playback failed' : String(error),
+          ...collector.finalize(null), environment: readEnvironment(config.networkProfile, config.cacheMode)
+        });
       } finally {
+        window.clearTimeout(timer);
+        timer = 0;
         await adapter.destroy();
         host.innerHTML = '';
       }

@@ -7,7 +7,7 @@ const resultsDir = path.join(process.cwd(), 'benchmarks', 'results');
 
 const findLatestResultsFile = async (): Promise<string> => {
   const files = await fs.readdir(resultsDir);
-  const candidates = files.filter((name) => name.startsWith('benchmark-') && name.endsWith('.json') && !name.startsWith('benchmark-report-'));
+  const candidates = files.filter((name) => /^benchmark-\d/.test(name) && name.endsWith('.json') && !name.startsWith('benchmark-report-'));
   if (candidates.length === 0) {
     throw new Error('No benchmark result files found in benchmarks/results');
   }

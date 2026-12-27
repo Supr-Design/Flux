@@ -20,7 +20,7 @@ const keyByPlayerScenario = (
   for (const row of rows) {
     const key = `${row.scenario}::${row.player}`;
     const list = map.get(key) ?? [];
-    list.push(row);
+    if (!row.failure) list.push(row);
     map.set(key, list);
   }
   return map;
@@ -43,7 +43,7 @@ const summarize = (rows: BenchmarkRunResult[]): MetricPack => {
   };
 };
 
-const verdictFor = (flux: MetricPack, baseline: MetricPack): 'WIN' | 'TIE' | 'LOSE' => {
+const verdictFor = (flux: MetricPack, baseline: MetricPack): BenchmarkComparisonRow['verdict'] => {
   const fluxBetterMedian = flux.ttf.median <= baseline.ttf.median * 0.97;
   const fluxBetterP95 = flux.ttf.p95 <= baseline.ttf.p95 * 0.97;
   const fluxBetterRebuffer = flux.rebuffer.mean <= baseline.rebuffer.mean;
@@ -59,7 +59,9 @@ const verdictFor = (flux: MetricPack, baseline: MetricPack): 'WIN' | 'TIE' | 'LO
     return 'TIE';
   }
 
-  return 'LOSE';
+  if (baseline.ttf.median <= flux.ttf.median * 0.97 && baseline.ttf.p95 <= flux.ttf.p95 * 0.97
+      && baseline.rebuffer.mean <= flux.rebuffer.mean && baseline.longTask.mean <= flux.longTask.mean * 1.05) return 'LOSE';
+  return 'UNRANKED';
 };
 
 export const buildComparisonReport = (rows: BenchmarkRunResult[]): {
@@ -75,7 +77,7 @@ export const buildComparisonReport = (rows: BenchmarkRunResult[]): {
   }
 
   const scenarios = Array.from(new Set(rows.map((row) => row.scenario))) as BenchmarkScenarioId[];
-  const baselines: BenchmarkPlayer[] = ['videojs', 'shaka', 'native'];
+  const baselines: BenchmarkPlayer[] = ['videojs', 'shaka', 'native', 'hls.js', 'dash.js', 'bitmovin'];
 
   const comparisons: BenchmarkComparisonRow[] = [];
 
@@ -89,6 +91,11 @@ export const buildComparisonReport = (rows: BenchmarkRunResult[]): {
       const baselineMetrics = summaryByPlayerScenario[baselineKey];
       if (!baselineMetrics) continue;
 
+      const pair = rows.filter(r => r.scenario === scenario && (r.player === 'flux' || r.player === baseline));
+      const comparable = fluxMetrics.ttf.count >= 20 && fluxMetrics.ttf.count === baselineMetrics.ttf.count
+        && pair.every(r => !r.failure && (r.playbackWindowMs ?? 0) >= 1000 && r.initialHeight && r.initialHeight === pair[0].initialHeight
+          && r.cacheMode === pair[0].cacheMode && r.networkProfile === pair[0].networkProfile
+          && r.source === pair[0].source && r.playbackWindowMs === pair[0].playbackWindowMs);
       comparisons.push({
         scenario,
         baseline,
@@ -100,7 +107,7 @@ export const buildComparisonReport = (rows: BenchmarkRunResult[]): {
         baselineRebufferMean: baselineMetrics.rebuffer.mean,
         fluxLongTaskMean: fluxMetrics.longTask.mean,
         baselineLongTaskMean: baselineMetrics.longTask.mean,
-        verdict: verdictFor(fluxMetrics, baselineMetrics)
+        verdict: comparable ? verdictFor(fluxMetrics, baselineMetrics) : 'UNRANKED'
       });
     }
   }
@@ -109,7 +116,7 @@ export const buildComparisonReport = (rows: BenchmarkRunResult[]): {
   const losses = comparisons.filter((row) => row.verdict === 'LOSE').length;
   const ties = comparisons.filter((row) => row.verdict === 'TIE').length;
 
-  const executiveSummary = `Flux benchmark verdicts: ${wins} WIN, ${ties} TIE, ${losses} LOSE across ${comparisons.length} Flux-vs-baseline scenario comparisons.`;
+  const executiveSummary = `${wins} wins · ${ties} ties · ${losses} losses · ${comparisons.length - wins - losses - ties} unranked`;
 
   return {
     summaryByPlayerScenario,

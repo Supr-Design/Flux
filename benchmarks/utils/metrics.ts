@@ -5,7 +5,7 @@ import {
 } from '../adapters/types';
 
 const manifestRegex = /\.m3u8($|\?)|\.mpd($|\?)/i;
-const segmentRegex = /\.m4s($|\?)|\.ts($|\?)|seg-|chunk-|fragment/i;
+const segmentRegex = /\.mp4($|\?)|\.m4s($|\?)|\.ts($|\?)|seg-|chunk-|fragment/i;
 
 const nowMs = () => performance.timeOrigin + performance.now();
 const delta = (from: number | null, to: number | null): number | undefined => {
@@ -73,7 +73,7 @@ export class BrowserMetricsCollector {
 
   attachVideo(video: HTMLVideoElement, firstFrameAtRef: () => number | null): void {
     const onWaiting = () => {
-      if (this.waitingSince !== null) return;
+      if (firstFrameAtRef() === null || video.seeking || this.waitingSince !== null) return;
       this.waitingSince = nowMs();
       this.playback.total_rebuffer_count += 1;
       if (this.firstRebufferAt === null && firstFrameAtRef() !== null) {
@@ -118,9 +118,9 @@ export class BrowserMetricsCollector {
           reject(new Error('Timed out waiting for requestVideoFrameCallback'));
         }, timeoutMs);
 
-        (video as any).requestVideoFrameCallback(() => {
+        video.requestVideoFrameCallback(() => {
           window.clearTimeout(timer);
-          resolve(Date.now());
+          resolve(nowMs());
         });
       });
     }
@@ -134,7 +134,7 @@ export class BrowserMetricsCollector {
       const onPlayable = () => {
         if (video.readyState >= 2 && video.currentTime > 0) {
           cleanup();
-          resolve(Date.now());
+          resolve(nowMs());
         }
       };
 
