@@ -80,3 +80,15 @@ test('grows adaptive reserve only after playback and preserves low and high pres
     expect(policy.observe(sample,1000)?.target).toBe(reserve);
   }
 });
+
+test('keeps suggesting recovery as a slow network improves', () => {
+  const policy = new BufferPolicy('medium');
+  const small = { duration: 4, bytes: 150000, bitrate: 300000, ahead: 20, rate: 1 };
+  policy.observe({ ...small, elapsedMs: 8000 }, 0);
+  const budgets = [2000, 2000, 2000, 2000, 600, 600, 600].map((elapsedMs, i) =>
+    policy.observe({ ...small, elapsedMs }, 1000 * (i + 1))!.recoveryBudget);
+  // The average still counts the first transfer as slow. The first suggestion then reflects slow
+  // transfers, so a later one must see the faster network.
+  expect(budgets.map(b => b > 0)).toEqual([false, false, false, true, false, false, true]);
+  expect(budgets[6]).toBeGreaterThan(budgets[3] * 1.5);
+});

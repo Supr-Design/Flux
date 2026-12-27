@@ -53,7 +53,8 @@ export class BufferPolicy {
   private throughput = 0;
   private target = 0;
   private healthy = 0;
-  private recoveryFloor = Infinity;
+  private recent: number[] = [];
+  private sinceSuggestion = 0;
   private recovering = false;
   private protecting = false;
   private lastDrop = -Infinity;
@@ -100,14 +101,17 @@ export class BufferPolicy {
     this.healthy = pressured ? 0 : this.healthy + 1;
     if (pressured) {
       this.recovering = true;
-      this.recoveryFloor = Infinity;
+      this.recent = [];
+      this.sinceSuggestion = 0;
     } else if (this.recovering) {
-      this.recoveryFloor = Math.min(this.recoveryFloor, measured);
+      // Judge the network as it is now. The first healthy transfers can still be slow ones.
+      this.recent = [...this.recent.slice(-2), measured];
+      this.sinceSuggestion++;
     }
-    // One conservative step after a slowdown. Budget for audio and variable segment sizes.
-    const recoveryBudget = this.recovering && this.healthy >= 3 && deadline >= Math.max(8, 2 * duration)
-      ? Math.min(this.throughput, this.recoveryFloor) / (1.6 * rate) : 0;
-    if (recoveryBudget) this.recovering = false;
+    // Conservative steps after a slowdown, at most one per three healthy transfers. Budget for audio and variable segment sizes.
+    const recoveryBudget = this.recovering && this.sinceSuggestion >= 3 && deadline >= Math.max(8, 2 * duration)
+      ? Math.min(this.throughput, ...this.recent) / (1.6 * rate) : 0;
+    if (recoveryBudget) this.sinceSuggestion = 0;
     const desired = pressured ? Math.min(48, base * 2) : base;
     const changed = desired > this.target || (desired < this.target && this.healthy >= 3);
     if (changed) this.target = desired;
