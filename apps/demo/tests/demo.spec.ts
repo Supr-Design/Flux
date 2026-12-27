@@ -213,6 +213,7 @@ test('custom play and pause icons follow playback and reset in place', async ({ 
 });
 
 test('an early Play click survives a delayed HLS engine download', async ({ page }) => {
+  await page.goto('about:blank'); // Stop the previous player before intercepting requests.
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   let blocked = false;
@@ -228,7 +229,7 @@ test('an early Play click survives a delayed HLS engine download', async ({ page
     }
     await route.continue();
   });
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.goto('./', { waitUntil: 'domcontentloaded' });
   try {
     await page.locator('.flux-player-big-play').click();
     if (process.env.FLUX_DEMO_URL) {
@@ -242,19 +243,21 @@ test('an early Play click survives a delayed HLS engine download', async ({ page
 });
 
 test('HLS requests one combined startup range per track', async ({ page }) => {
+  await page.goto('about:blank'); // Stop the previous player before intercepting requests.
   const startRanges: string[] = [];
   await page.route(/\/(v240|Stereo)\.mp4$/, async route => {
     const range = route.request().headers().range;
     if (/^bytes=(0|956|1076)-/.test(range)) startRanges.push(range);
     await route.continue();
   });
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.goto('./', { waitUntil: 'domcontentloaded' });
   await page.locator('.flux-player-big-play').click();
   await expect.poll(() => page.locator('video').first().evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(0.2);
   expect(startRanges.sort()).toEqual(['bytes=0-59672', 'bytes=0-64454']);
 });
 
 test('a rejected combined HLS range falls back to the original requests', async ({ page }) => {
+  await page.goto('about:blank'); // Stop the previous player before intercepting requests.
   const ranges: string[] = [];
   await page.route('**/v240.mp4', async route => {
     const range = route.request().headers().range;
@@ -262,7 +265,7 @@ test('a rejected combined HLS range falls back to the original requests', async 
     if (range === 'bytes=0-59672') return route.fulfill({ status: 416 });
     await route.continue();
   });
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.goto('./', { waitUntil: 'domcontentloaded' });
   await page.locator('.flux-player-big-play').click();
   await expect.poll(() => page.locator('video').first().evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(0.2);
   expect(ranges.slice(0, 3)).toEqual(['bytes=0-59672', 'bytes=0-875', 'bytes=1076-59672']);
