@@ -253,7 +253,8 @@ const player = createPlayer('#player', {
   source: examples.hls.source,
   theme: 'dark',
   performance: {
-    startupMode: 'fast-first-frame'
+    startupMode: 'fast-first-frame',
+    firstSegmentPrefetch: true
   },
   abr: {
     startupProfile: 'fast',

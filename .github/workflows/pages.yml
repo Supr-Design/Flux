@@ -30,6 +30,10 @@ jobs:
             tail -c 6000 "$RUNNER_TEMP/flux-build.log"
             exit 1
           fi
+          if ! npm run build:lab > "$RUNNER_TEMP/flux-lab.log" 2>&1; then
+            tail -c 6000 "$RUNNER_TEMP/flux-lab.log"
+            exit 1
+          fi
       - run: npx playwright install --with-deps chromium
       - name: Verify production playback
         run: |

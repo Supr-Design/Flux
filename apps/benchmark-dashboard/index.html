@@ -3,90 +3,69 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Flux Benchmark Dashboard</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <title>Performance lab · Flux</title>
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <main class="wrap">
-    <header class="hero">
-      <h1>Flux Benchmark Harness</h1>
-      <p>Repeatable startup and playback benchmark comparison for Flux vs Video.js vs Shaka vs native HTML video.</p>
+  <main>
+    <nav><a href="../">≋ Flux</a><a href="https://github.com/Supr-Design/Flux/blob/main/BENCHMARKS.md">Methodology ↗</a></nav>
+    <header>
+      <h1>Performance lab<span>.</span></h1>
+      <p>Compare startup and playback on your device. Every player gets the same film and observation window. Results stay in this browser.</p>
     </header>
-
-    <section class="panel controls">
-      <h2>Run Configuration</h2>
-      <div class="grid">
-        <label>Scenario
+    <div class="grid">
+      <section>
+        <h2>Test setup</h2>
+        <label>Source
           <select id="scenario">
-            <option value="mp4-progressive">MP4 progressive</option>
-            <option value="hls-vod">HLS VOD</option>
-            <option value="dash-vod">DASH VOD</option>
-            <option value="hls-live">HLS Live</option>
-            <option value="throttled-network">Throttled Network (HLS VOD)</option>
-            <option value="cpu-pressure">CPU Pressure (HLS VOD)</option>
+            <option value="hls-vod">Sintel · HLS</option>
+            <option value="dash-vod">Sintel · MPEG-DASH</option>
+            <option value="hls-matched">Sintel · HLS · 240p stereo only</option>
+            <option value="dash-matched">Sintel · DASH · 240p stereo only</option>
+            <option value="dash-indexed">Sintel · DASH · inline segment index</option>
+            <option value="dash-indexed-matched">Sintel · DASH · inline index · 240p stereo</option>
+            <option value="mp4-progressive">Big Buck Bunny · MP4</option>
+            <option value="cpu-pressure">Sintel · HLS with CPU load</option>
+            <option value="hls-live">Akamai · Live HLS (external)</option>
           </select>
         </label>
-
-        <label>Iterations
-          <input id="iterations" type="number" min="1" max="100" value="20" />
-        </label>
-
-        <label>Cache Mode
-          <select id="cacheMode">
-            <option value="cold">cold</option>
-            <option value="warm">warm</option>
-          </select>
-        </label>
-
-        <label>Network Profile
-          <select id="networkProfile">
-            <option value="unthrottled">unthrottled</option>
-            <option value="fast-4g">fast 4g</option>
-            <option value="slow-4g">slow 4g</option>
-            <option value="poor">poor</option>
-          </select>
-        </label>
-
-        <label>Playback Window (ms)
-          <input id="playbackWindow" type="number" min="1000" value="8000" />
-        </label>
-      </div>
-
-      <div class="players">
-        <label><input type="checkbox" value="flux" checked /> Flux</label>
-        <label><input type="checkbox" value="videojs" checked /> Video.js</label>
-        <label><input type="checkbox" value="shaka" checked /> Shaka</label>
-        <label><input type="checkbox" value="native" checked /> Native</label>
-      </div>
-
-      <div class="actions">
-        <button id="runBtn">Run Benchmark</button>
-        <button id="exportBtn">Export JSON</button>
-        <button id="exportReportBtn">Export Comparison Report</button>
-      </div>
-      <p id="status">Idle.</p>
-    </section>
-
-    <section class="panel">
-      <h2>Live Runner Host</h2>
-      <div id="runnerHost" class="runner-host"></div>
-    </section>
-
-    <section class="panel">
-      <h2>Summary</h2>
-      <div id="summary"></div>
-    </section>
-
-    <section class="panel">
-      <h2>Comparison Table</h2>
+        <div class="pair">
+          <label>Runs per player<input id="iterations" type="number" min="1" max="100" value="3" /></label>
+          <label>Watch time (ms)<input id="playbackWindow" type="number" min="1000" max="60000" value="8000" /></label>
+        </div>
+        <fieldset class="players"><legend>Players</legend>
+          <label><input type="checkbox" value="flux" checked /> Flux</label>
+          <label><input type="checkbox" value="videojs" checked /> Video.js</label>
+          <label><input type="checkbox" value="shaka" checked /> Shaka</label>
+          <label><input type="checkbox" value="native" checked /> Native</label>
+          <label><input type="checkbox" value="hls.js" checked /> hls.js</label>
+          <label><input type="checkbox" value="dash.js" checked /> dash.js</label>
+        </fieldset>
+        <button id="runBtn">Run benchmark →</button>
+      </section>
+      <section class="monitor">
+        <div id="runnerHost"></div>
+        <div id="status" role="status">Ready to measure</div>
+      </section>
+    </div>
+    <section>
+      <h2>Time to first frame</h2>
+      <p>Lower is faster. Timing starts at player setup, after the lab loads its libraries. Check starting resolution alongside speed. A lower resolution can start sooner.</p>
+      <div id="summary">Run a test to see median and p95 times, stall counts and dropped frames.</div>
       <div id="comparison"></div>
+      <div class="actions">
+        <button id="exportBtn" disabled>Download raw JSON</button>
+        <button id="exportReportBtn" disabled>Download comparison</button>
+      </div>
+      <details><summary>Inspect individual samples</summary><pre id="raw"></pre></details>
     </section>
-
-    <section class="panel">
-      <h2>Raw Results</h2>
-      <pre id="raw"></pre>
+    <section>
+      <h2>How to reproduce a run</h2>
+      <p>Use a 240p stereo source to compare identical tracks. Keep this tab visible. The lab rotates player order, skips incompatible formats and uses your current connection and browser cache. It counts stalls after the first frame. CPU load starts during playback.</p>
+      <p>Rankings require 20 or more successful runs per player, matching initial resolutions and no failures. For controlled cold or warm cache tests, run the project locally with Chromium.</p>
+      <pre>BENCH_ITERATIONS=20 BENCH_NETWORK=fast-4g BENCH_CACHE=cold npm run benchmark:hls</pre>
     </section>
   </main>
-  <script type="module" src="/main.ts"></script>
+  <script type="module" src="./main.ts"></script>
 </body>
 </html>

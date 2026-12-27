@@ -5,6 +5,12 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  base: './',
+  publicDir: '../demo/public',
+  build: {
+    copyPublicDir: !process.env.FLUX_PAGES,
+    license: { fileName: 'third-party-licenses.txt' }
+  },
   resolve: {
     alias: {
       '@flux/core': path.resolve(__dirname, '../../packages/core/src'),

@@ -211,3 +211,102 @@ test('custom play and pause icons follow playback and reset in place', async ({ 
   await expect(button.locator('svg')).toHaveCount(1);
   await expect(page.locator('.flux-player-video')).toHaveJSProperty('paused', false);
 });
+
+test('an early Play click survives a delayed HLS engine download', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let blocked = false;
+  const playlists: string[] = [];
+  page.on('request', request => {
+    const file = new URL(request.url()).pathname.split('/').pop();
+    if (file?.endsWith('.m3u8')) playlists.push(file);
+  });
+  await page.route('**/assets/*.js', async route => {
+    if (/\/hls-[^/]+\.js/.test(route.request().url())) {
+      blocked = true;
+      await gate;
+    }
+    await route.continue();
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  try {
+    await page.locator('.flux-player-big-play').click();
+    if (process.env.FLUX_DEMO_URL) {
+      await expect.poll(() => playlists.slice().sort()).toEqual(['Stereo.m3u8', 'master.m3u8', 'v240.m3u8']);
+    }
+  } finally {
+    release();
+  }
+  await expect.poll(() => page.locator('.flux-player-video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
+  if (process.env.FLUX_DEMO_URL) expect(blocked).toBe(true);
+});
+
+test('HLS requests one combined startup range per track', async ({ page }) => {
+  const startRanges: string[] = [];
+  await page.route(/\/(v240|Stereo)\.mp4$/, async route => {
+    const range = route.request().headers().range;
+    if (/^bytes=(0|956|1076)-/.test(range)) startRanges.push(range);
+    await route.continue();
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.flux-player-big-play').click();
+  await expect.poll(() => page.locator('video').first().evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(0.2);
+  expect(startRanges.sort()).toEqual(['bytes=0-59672', 'bytes=0-64454']);
+});
+
+test('a rejected combined HLS range falls back to the original requests', async ({ page }) => {
+  const ranges: string[] = [];
+  await page.route('**/v240.mp4', async route => {
+    const range = route.request().headers().range;
+    ranges.push(range);
+    if (range === 'bytes=0-59672') return route.fulfill({ status: 416 });
+    await route.continue();
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.flux-player-big-play').click();
+  await expect.poll(() => page.locator('video').first().evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(0.2);
+  expect(ranges.slice(0, 3)).toEqual(['bytes=0-59672', 'bytes=0-875', 'bytes=1076-59672']);
+});
+
+test('Pages lab measures both streaming engines and exports results', async ({ page }) => {
+  test.skip(!process.env.FLUX_DEMO_URL, 'The combined lab is part of the production build');
+  await page.getByRole('link', { name: /Compare player speeds/ }).click();
+  await page.locator('#iterations').fill('1');
+  await page.locator('#playbackWindow').fill('1000');
+  for (const name of ['videojs', 'shaka', 'native']) await page.locator('input[value="' + name + '"]').uncheck();
+  for (const scenario of ['hls-vod', 'dash-vod']) {
+    await page.locator('#scenario').selectOption(scenario);
+    await page.locator('#runBtn').click();
+    await expect(page.locator('#runBtn')).toBeEnabled({ timeout: 12000 });
+    await expect(page.locator('#status')).toContainText('2 runs · 0 failed');
+    await expect(page.locator('#raw')).toContainText('buffer_prediction');
+    await expect(page.locator('#comparison')).toContainText('UNRANKED');
+  }
+  const download = page.waitForEvent('download');
+  await page.locator('#exportBtn').click();
+  expect((await download).suggestedFilename()).toMatch(/benchmark-results-.*json/);
+});
+
+test('a delayed HLS segment expands the buffer before quality recovery', async ({ page }) => {
+  test.skip(!process.env.FLUX_DEMO_URL, 'Uses the production lab');
+  await page.getByRole('link', { name: /Compare player speeds/ }).click();
+  await page.route('**/v240.mp4', async route => {
+    if (route.request().headers().range === 'bytes=59673-152837') {
+      await new Promise(resolve => setTimeout(resolve, 2200));
+    }
+    await route.continue();
+  });
+  await page.locator('#iterations').fill('1');
+  await page.locator('#playbackWindow').fill('5000');
+  for (const name of ['videojs', 'shaka', 'native', 'hls.js']) await page.locator('input[value="' + name + '"]').uncheck();
+  await page.locator('#runBtn').click();
+  await expect(page.locator('#status')).toContainText('1 run · 0 failed', { timeout: 15000 });
+  const [result] = JSON.parse((await page.locator('#raw').textContent())!);
+  const trace = result.diagnostics.sessionTrace;
+  expect(trace.some((e: any) => e.event === 'inflight_risk')).toBe(true);
+  const targets = trace.filter((e: any) => e.event === 'buffer_prediction' && e.payload.changed);
+  expect(targets.map((e: any) => e.payload.target)).toEqual([36, 48, 36]);
+  expect(targets[1].payload.risk).toBe(true);
+  const release = trace.find((e: any) => e.event === 'startup_quality_cap_released');
+  if (release) expect(release.at).toBeGreaterThanOrEqual(targets[2].at);
+});

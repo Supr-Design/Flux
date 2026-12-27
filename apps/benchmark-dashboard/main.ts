@@ -11,8 +11,6 @@ import { computeStats } from '../../benchmarks/utils/stats';
 
 const scenarioEl = document.getElementById('scenario') as HTMLSelectElement;
 const iterationsEl = document.getElementById('iterations') as HTMLInputElement;
-const cacheModeEl = document.getElementById('cacheMode') as HTMLSelectElement;
-const networkProfileEl = document.getElementById('networkProfile') as HTMLSelectElement;
 const playbackWindowEl = document.getElementById('playbackWindow') as HTMLInputElement;
 const runBtn = document.getElementById('runBtn') as HTMLButtonElement;
 const exportBtn = document.getElementById('exportBtn') as HTMLButtonElement;
@@ -35,11 +33,11 @@ const currentConfig = (): BenchmarkExecutionConfig => {
   return {
     players: selectedPlayers(),
     scenario: scenarioEl.value as BenchmarkScenarioId,
-    iterations: Math.max(1, Number(iterationsEl.value || 20)),
-    cacheMode: cacheModeEl.value as 'cold' | 'warm',
-    networkProfile: networkProfileEl.value as any,
+    iterations: Math.min(100, Math.max(1, Math.floor(Number(iterationsEl.value || 3)))),
+    cacheMode: 'session',
+    networkProfile: 'unthrottled',
     autoplayMuted: true,
-    playbackWindowMs: Math.max(1000, Number(playbackWindowEl.value || 8000))
+    playbackWindowMs: Math.min(60000, Math.max(1000, Number(playbackWindowEl.value || 8000)))
   };
 };
 
@@ -51,26 +49,22 @@ const renderSummary = (results: BenchmarkRunResult[]) => {
     byPlayer.set(row.player, list);
   }
 
+  const max = Math.max(1, ...results.map(r => r.startup.timeToFirstFrameMs ?? 0));
   const rows = Array.from(byPlayer.entries()).map(([player, list]) => {
-    const ttf = computeStats(
-      list
-        .map(
-          (r) =>
-            r.startup.totalLoadToFirstFrameMs
-            ?? r.startup.startupCompleteMs
-            ?? r.startup.timeToFirstFrameMs
-        )
-        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
-    );
-    return `<tr><td>${player}</td><td>${ttf.median.toFixed(2)}</td><td>${ttf.p95.toFixed(2)}</td><td>${ttf.mean.toFixed(2)}</td><td>${ttf.stdDev.toFixed(2)}</td></tr>`;
+    const valid = list.filter(r => !r.failure);
+    const ttf = computeStats(valid.map(r => r.startup.timeToFirstFrameMs!));
+    const heights = [...new Set(valid.map(r => r.initialHeight))].join(', ');
+    const stalls = valid.reduce((sum, r) => sum + r.playback.total_rebuffer_count, 0);
+    const drops = valid.reduce((sum, r) => sum + (r.playback.dropped_video_frames ?? 0), 0);
+    const frames = valid.reduce((sum, r) => sum + (r.playback.total_video_frames ?? 0), 0);
+    const median = valid.length ? `<span class="bar"><i style="width:${100 * ttf.median / max}%"></i></span>${ttf.median.toFixed(1)}` : '—';
+    return `<tr><td>${player}</td><td>${valid.length}/${list.length}</td><td>${median}</td>
+      <td>${valid.length ? ttf.p95.toFixed(1) : '—'}</td><td>${heights || '—'}</td>
+      <td>${valid.length ? stalls : '—'}</td><td>${frames ? drops + '/' + frames : '—'}</td></tr>`;
   });
-
-  summaryEl.innerHTML = `
-    <table>
-      <thead><tr><th>Player</th><th>Median Load→Frame (ms)</th><th>p95 Load→Frame (ms)</th><th>Mean</th><th>StdDev</th></tr></thead>
-      <tbody>${rows.join('')}</tbody>
-    </table>
-  `;
+  summaryEl.innerHTML = `<table><thead><tr><th>Player</th><th>Passed</th><th>Median (ms)</th>
+    <th>p95 (ms)</th><th>Start (px)</th><th>Stalls</th><th>Dropped</th></tr></thead>
+    <tbody>${rows.join('')}</tbody></table>`;
 };
 
 const renderComparison = (report: ReturnType<typeof buildComparisonReport>) => {
@@ -119,6 +113,7 @@ const runBenchmarks = async (override?: Partial<BenchmarkExecutionConfig>) => {
   runBtn.disabled = true;
   statusEl.textContent = 'Running benchmark...';
 
+  exportBtn.disabled = exportReportBtn.disabled = true;
   const results = await runBenchmarkSuite(config, runnerHost, (message) => {
     statusEl.textContent = message;
   });
@@ -129,7 +124,10 @@ const runBenchmarks = async (override?: Partial<BenchmarkExecutionConfig>) => {
   renderSummary(results);
   renderComparison(lastReport);
   rawEl.textContent = JSON.stringify(results, null, 2);
-  statusEl.textContent = `Completed ${results.length} runs.`;
+  exportBtn.disabled = exportReportBtn.disabled = false;
+  const skipped = config.players.filter(p => !results.some(r => r.player === p));
+  statusEl.textContent = `Completed ${results.length} ${results.length === 1 ? "run" : "runs"} · ${results.filter(r => r.failure).length} failed`
+    + (skipped.length ? ` · Skipped ${skipped.join(', ')}` : '');
   runBtn.disabled = false;
 
   return {
@@ -170,6 +168,10 @@ declare global {
   }
 }
 
+// Load all player code before enabling timing. No media or engine instances are warmed here.
+runBtn.disabled = true;
+await Promise.all([import('@flux/engine-hls'), import('@flux/engine-dash')]);
+runBtn.disabled = false;
 window.__fluxBenchmark = {
   runBenchmarks,
   getLastResults: () => lastResults,
