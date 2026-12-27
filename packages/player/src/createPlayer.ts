@@ -575,8 +575,10 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
     if (pendingLoad) await pendingLoad;
     if (destroyed || intent !== playIntent) return;
     const perf = config.performance;
-    const immediate = perf?.startupMode === 'fast-first-frame' &&
-      perf.startupBufferSeconds === undefined && perf.startupStrategy !== 'safe';
+    // The browser already waits for playable data. Only hold play() for a cushion the app asked for.
+    const immediate = perf?.startupBufferSeconds !== undefined
+      ? perf.startupBufferSeconds === 0
+      : perf?.startupStrategy !== 'safe' && perf?.startupStrategy !== 'balanced';
     // Preserve direct user gestures for native playback and browser autoplay policies.
     if (!fromControls && !immediate && core.getState().currentTime === 0) await waitForStartupGate();
     if (destroyed || intent !== playIntent) return;

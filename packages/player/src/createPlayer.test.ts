@@ -93,3 +93,50 @@ test('icon configuration supports partial overrides, failed images and reset', a
   expect(settings.querySelector('svg')).toBeTruthy();
   await player.destroy();
 });
+
+test('play starts immediately by default and waits only for a requested cushion', async () => {
+  const play = vi.mocked(HTMLMediaElement.prototype.play);
+  const first = createPlayer('#player', { source: { src: 'film.mp4' }, ui: { headless: true } });
+  await first.load({ src: 'film.mp4', type: 'mp4' });
+  await first.play();
+  expect(play).toHaveBeenCalledTimes(1);
+  expect(first.getSessionTrace?.().some(e => String(e.event).startsWith('startup_gate'))).toBe(false);
+  await first.destroy();
+
+  play.mockClear();
+  const second = createPlayer('#player', { source: { src: 'film.mp4' }, ui: { headless: true }, performance: { startupStrategy: 'safe' } });
+  await second.load({ src: 'film.mp4', type: 'mp4' });
+  void second.play();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(play).not.toHaveBeenCalled();
+  expect(second.getSessionTrace?.().some(e => e.event === 'startup_gate_pending')).toBe(true);
+  await second.destroy();
+});
+
+test.each(['balanced', 'safe'] as const)('fast mode honors %s unless the app requests zero seconds', async startupStrategy => {
+  const play = vi.mocked(HTMLMediaElement.prototype.play);
+  for (const startupBufferSeconds of [undefined, 0]) {
+    play.mockClear();
+    const player = createPlayer('#player', { source: { src: 'film.mp4' }, ui: { headless: true },
+      performance: { startupMode: 'fast-first-frame', startupStrategy, startupBufferSeconds } });
+    await player.load({ src: 'film.mp4', type: 'mp4' });
+    void player.play();
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(play).toHaveBeenCalledTimes(startupBufferSeconds === 0 ? 1 : 0);
+    await player.destroy();
+  }
+});
+
+test.each(['controls', 'autoplay', 'aggressive'])('keeps %s playback immediate', async mode => {
+  const player = createPlayer('#player', {source: {src:'film.mp4'}, performance:{
+    startupStrategy: mode === 'aggressive' ? 'aggressive' : 'safe'
+  }});
+  const play = vi.mocked(HTMLMediaElement.prototype.play);
+  play.mockClear();
+  await player.load({src:'film.mp4',type:'mp4',autoplay:mode === 'autoplay'});
+  if (mode === 'controls') document.querySelector<HTMLButtonElement>('.flux-btn-play')!.click();
+  if (mode === 'aggressive') void player.play();
+  await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(1), {timeout:250});
+  expect(player.getSessionTrace?.().some(e => e.event === 'startup_gate_pending')).toBe(false);
+  await player.destroy();
+});
