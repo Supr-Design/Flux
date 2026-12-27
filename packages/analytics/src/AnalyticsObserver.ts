@@ -167,6 +167,15 @@ export class AnalyticsObserver {
     };
   }
 
+  private pendingTracks: Array<() => void> = [];
+  private flushTimer?: ReturnType<typeof setTimeout>;
+
+  private flushTracks() {
+    clearTimeout(this.flushTimer);
+    this.flushTimer = undefined;
+    for (const send of this.pendingTracks.splice(0)) send();
+  }
+
   private emit(event: string, category: SessionTraceEvent['category'], payload: any) {
     const at = Date.now();
     const traceEvent: SessionTraceEvent = {
@@ -180,6 +189,14 @@ export class AnalyticsObserver {
     if (this.trace.length > 500) {
       this.trace.shift();
     }
+    // Keep trace timestamps synchronous. Batch startup track bursts until the
+    // next lifecycle event or a quiet turn, preserving adapter event order.
+    if (category === 'track' && this.loadStartedAt !== null && this.firstFrameAt === null) {
+      this.pendingTracks.push(() => this.adapter(event, payload));
+      this.flushTimer ??= setTimeout(() => this.flushTracks(), 100);
+      return;
+    }
+    if (this.pendingTracks.length) this.flushTracks();
     this.adapter(event, payload);
   }
 
@@ -207,5 +224,6 @@ export class AnalyticsObserver {
 
   destroy() {
     this.cleans.forEach(c => c());
+    this.flushTracks();
   }
 }
