@@ -25,6 +25,7 @@
     "benchmark:hls": "BENCH_SCENARIO=hls-vod node_modules/.bin/playwright test -c playwright.benchmark.config.ts",
     "benchmark:dash": "BENCH_SCENARIO=dash-vod node_modules/.bin/playwright test -c playwright.benchmark.config.ts",
     "benchmark:live": "BENCH_SCENARIO=hls-live node_modules/.bin/playwright test -c playwright.benchmark.config.ts",
+    "benchmark:visit": "node --import tsx scripts/benchmark-first-visit.mjs",
     "benchmark:resilience": "npm run build:lab && node scripts/benchmark-resilience.mjs",
     "benchmark:check": "BENCH_GATE=1 BENCH_NETWORK=fast-4g BENCH_CACHE=cold BENCH_ITERATIONS=7 BENCH_WINDOW_MS=1000 npm run benchmark",
     "benchmark:report": "node_modules/.bin/tsx scripts/benchmark-report.ts",
