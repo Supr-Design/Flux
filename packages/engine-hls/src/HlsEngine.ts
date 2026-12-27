@@ -1,4 +1,6 @@
-import { IEngine, PlayerSource, EngineEvents } from '@flux/core';
+import { manifestLoader, type MasterRequest } from './manifestLoader';
+import { firstSegmentLoader } from './firstSegment';
+import type { BufferPolicy, IEngine, PlayerSource, EngineEvents } from '@flux/core';
 
 /**
  * Module-level bandwidth estimate cache.
@@ -8,6 +10,8 @@ import { IEngine, PlayerSource, EngineEvents } from '@flux/core';
 let cachedBandwidthEstimate: number | null = null;
 
 export class HlsEngine implements IEngine {
+  constructor(private masterFor?: (source: PlayerSource) => MasterRequest | undefined) {}
+
   public readonly id = 'hls';
   public readonly isNative = false;
   
@@ -31,6 +35,7 @@ export class HlsEngine implements IEngine {
     performance: {
       startupMode: 'balanced' as 'balanced' | 'fast-first-frame',
       startupBufferSeconds: 1.2,
+      firstSegmentPrefetch: false,
       manifestFastPath: false
     },
     abr: {
@@ -43,14 +48,19 @@ export class HlsEngine implements IEngine {
   private listeners: Map<string, Array<(payload: any) => void>> = new Map();
   private domListeners: Array<{event: string, handler: EventListener}> = [];
 
+  private bufferPolicy?: BufferPolicy;
+
   setRuntimeConfig(config: {
-    performance?: { startupMode?: 'balanced' | 'fast-first-frame'; startupBufferSeconds?: number; manifestFastPath?: boolean };
+    bufferPolicy?: BufferPolicy;
+    performance?: { startupMode?: 'balanced' | 'fast-first-frame'; startupBufferSeconds?: number; manifestFastPath?: boolean; firstSegmentPrefetch?: boolean };
     abr?: { startupProfile?: 'fast' | 'balanced' | 'quality'; upgradeAggression?: 'low' | 'medium' | 'high'; rebufferSafetyBias?: 'low' | 'medium' | 'high' };
   }): void {
+    this.bufferPolicy = config.bufferPolicy;
     this.runtimeConfig = {
       performance: {
         startupMode: config.performance?.startupMode ?? this.runtimeConfig.performance.startupMode,
         startupBufferSeconds: config.performance?.startupBufferSeconds ?? this.runtimeConfig.performance.startupBufferSeconds,
+        firstSegmentPrefetch: config.performance?.firstSegmentPrefetch ?? false,
         manifestFastPath: config.performance?.manifestFastPath ?? this.runtimeConfig.performance.manifestFastPath
       },
       abr: {
@@ -70,7 +80,8 @@ export class HlsEngine implements IEngine {
   }
 
   /** Pre-warm: import hls.js before load() is called so the library is JIT-compiled and ready. */
-  async preload(): Promise<void> {
+  async preload(library?: typeof import('hls.js')): Promise<void> {
+    if (library) this.HlsCtor = library.default;
     await this.ensureCtor();
   }
 
@@ -118,6 +129,16 @@ export class HlsEngine implements IEngine {
     const forward = (domEvent: string, engineEvent: keyof EngineEvents, extract: (e: Event) => any = () => undefined) => {
       const handler = (e: Event) => {
         const payload = extract(e);
+        if (domEvent === 'seeked' || domEvent === 'ended') this.bufferPolicy?.finish();
+        if (domEvent === 'timeupdate' && this.video && this.hls) {
+          const risk = this.bufferPolicy?.check(this.video);
+          if (risk) {
+            this.hls.config.maxBufferLength = risk.target;
+            this.hls.config.maxMaxBufferLength = risk.target;
+            this.emit('telemetry', { name: 'inflight_risk', at: Date.now(), data: risk });
+            this.rebufferAwareDowngrade();
+          }
+        }
         if (domEvent === 'waiting') {
           this.rebufferAwareDowngrade();
         }
@@ -163,6 +184,8 @@ export class HlsEngine implements IEngine {
     this.video.poster = source.poster || '';
     const version = ++this.loadVersion;
     this.lastSource = source;
+    this.lastRebufferDowngradeAt = 0;
+    this.bufferPolicy?.finish();
     this.networkRetryCount = 0;
     this.mediaRetryCount = 0;
 
@@ -208,7 +231,16 @@ export class HlsEngine implements IEngine {
           : 1;
       this.startupAutoLevelCap = startLevel >= 0 ? startLevel : 0;
 
+      const policy = this.bufferPolicy;
+      const preload = this.runtimeConfig.performance.firstSegmentPrefetch && !source.drm && !(navigator as any).connection?.saveData
+        ? firstSegmentLoader(HlsCtor.DefaultConfig.loader, (level, track) => track === 'audio'
+          ? this.hls?.audioTracks[this.hls.audioTrack]?.details
+          : this.hls?.levels[level]?.details)
+        : undefined;
+      const master = this.masterFor?.(source);
       this.hls = new HlsCtor({
+        ...(master ? { pLoader: manifestLoader(HlsCtor.DefaultConfig.loader, source.src, master) } : {}),
+        ...(preload ? { fLoader: preload.FirstLoader } : {}),
         enableWorker: true,
         lowLatencyMode: startupMode === 'fast-first-frame',
         startLevel,
@@ -233,6 +265,7 @@ export class HlsEngine implements IEngine {
       // the MediaSource/video-element initialization instead of serially after it.
       this.emit('telemetry', { name: 'manifest_request_started', at: Date.now() });
       this.emit('telemetry', { name: 'manifest_parse_started', at: Date.now() });
+      if (preload) this.hls.on(HlsCtor.Events.DESTROYING, preload.clear);
       this.hls.loadSource(source.src);
       this.hls.attachMedia(this.video!);
       if (startupMode === 'fast-first-frame' || startupProfile === 'fast') {
@@ -332,7 +365,10 @@ export class HlsEngine implements IEngine {
         resolve();
       });
 
-      this.hls.on(HlsCtor.Events.FRAG_LOADING, () => {
+      this.hls.on(HlsCtor.Events.FRAG_LOADING, (_: unknown, { frag }: any) => {
+        if (frag.type === 'main' && frag.sn !== 'initSegment' && this.hls?.levels[frag.level]?.details?.live === false) {
+          policy?.watch(frag, () => frag.stats);
+        }
         if (firstFragRequested) {
           return;
         }
@@ -340,7 +376,31 @@ export class HlsEngine implements IEngine {
         this.emit('telemetry', { name: 'first_segment_request_started', at: Date.now() });
       });
 
-      this.hls.on(HlsCtor.Events.FRAG_LOADED, () => {
+      this.hls.on(HlsCtor.Events.FRAG_LOADED, (_: unknown, { frag }: any) => {
+        const video = this.video;
+        const hls = this.hls;
+        policy?.finish(frag);
+        const level = hls?.levels[frag.level];
+        if (video && !video.seeking && frag.type === 'main' && frag.sn !== 'initSegment'
+            && level?.details?.live === false && version === this.loadVersion) {
+          const decision = policy?.observeVideo(video, {
+            duration: frag.duration, bytes: frag.stats.loaded,
+            elapsedMs: frag.stats.loading.end - frag.stats.loading.start,
+            bitrate: level.bitrate
+          });
+          if (decision?.changed) {
+            hls.config.maxBufferLength = decision.target;
+            hls.config.maxMaxBufferLength = decision.target;
+          }
+          if (decision?.changed || decision?.risk) {
+            this.emit('telemetry', { name: 'buffer_prediction', at: Date.now(), data: decision });
+          }
+          if (decision?.downgrade && !video.paused && video.currentTime > 0.5 && hls.autoLevelEnabled
+              && frag.level > 0 && Date.now() - this.lastRebufferDowngradeAt >= 4000) {
+            hls.nextAutoLevel = frag.level - 1;
+            this.lastRebufferDowngradeAt = Date.now();
+          }
+        }
         if (firstFragReceived) {
           return;
         }
@@ -349,13 +409,17 @@ export class HlsEngine implements IEngine {
         this.maybeReleaseStartupQualityCap('strong_throughput_frag_loaded');
       });
 
+      this.hls.on(HlsCtor.Events.FRAG_LOAD_EMERGENCY_ABORTED, (_: unknown, { frag }: any) => {
+        policy?.finish(frag);
+        this.emit('telemetry', { name: 'inflight_abandoned', at: Date.now() });
+      });
       this.hls.on(HlsCtor.Events.FRAG_BUFFERED, () => {
         if (firstFragBuffered) {
           return;
         }
         firstFragBuffered = true;
         // Build a longer forward buffer once startup succeeds on safety-first streams.
-        if (rebufferSafetyBias === 'high' && this.hls) {
+        if (rebufferSafetyBias === 'high' && this.hls?.latestLevelDetails?.live) {
           this.hls.config.maxBufferLength = 30;
           this.hls.config.maxMaxBufferLength = 60;
         }
@@ -488,14 +552,14 @@ export class HlsEngine implements IEngine {
 
     const safetyBias = this.runtimeConfig.abr.rebufferSafetyBias;
     const currentLevel = typeof this.hls.currentLevel === 'number' ? this.hls.currentLevel : -1;
-    const canDowngrade = currentLevel > 0;
+    const canDowngrade = currentLevel > 0 && this.hls.autoLevelEnabled;
     if (!canDowngrade) {
       return;
     }
 
     const step = safetyBias === 'high' ? 2 : 1;
     const next = Math.max(0, currentLevel - step);
-    this.hls.nextLevel = next;
+    this.hls.nextAutoLevel = next;
     this.lastRebufferDowngradeAt = now;
     this.emit('telemetry', {
       name: 'abr_rebuffer_downgrade',
@@ -515,6 +579,7 @@ export class HlsEngine implements IEngine {
 
   async destroy(): Promise<void> {
     ++this.loadVersion;
+    this.bufferPolicy?.finish();
     this.cancelPendingLoad?.();
     this.cancelPendingLoad = undefined;
     this.unbindDomEvents();
@@ -533,6 +598,7 @@ export class HlsEngine implements IEngine {
   }
 
   seek(time: number): void {
+    this.bufferPolicy?.finish();
     if (this.video) this.video.currentTime = time;
   }
 
@@ -680,7 +746,8 @@ export class HlsEngine implements IEngine {
   }
 
   private maybeReleaseStartupQualityCap(reason: string) {
-    if (!this.hls || this.hls.autoLevelCapping === -1) {
+    // A slow transfer can finish while the bandwidth average is still high.
+    if (this.bufferPolicy?.underPressure || !this.hls || this.hls.autoLevelCapping === -1) {
       return;
     }
 

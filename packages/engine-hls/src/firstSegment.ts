@@ -1,0 +1,199 @@
+import type { FragmentLoaderContext, LoaderCallbacks, LoaderConfiguration, HlsConfig } from 'hls.js';
+
+type Context = FragmentLoaderContext;
+type Callbacks = LoaderCallbacks<Context>;
+type Success = Parameters<Callbacks['onSuccess']>;
+type Pending = { context: Context; loader: any; result: Promise<Success | null> };
+
+// When EXT-X-MAP and the first media range share a file, an index
+// between them can be discarded after one network round trip. Never fetch a large gap.
+function combinedEnd(init: Context, media: Context) {
+  const start = media.rangeStart ?? 0;
+  const end = media.rangeEnd ?? 0;
+  const initEnd = init.rangeEnd ?? 0;
+  if (init.url !== media.url || init.rangeStart !== 0 || initEnd <= 0 ||
+      start < initEnd || start - initEnd > 4096 || end <= start || end > 1024 * 1024) return 0;
+  return end;
+}
+
+function sliceRange(data: Success, ctx: Context): Success {
+  const [response, stats, , network] = data;
+  const bytes = (response.data as ArrayBuffer).slice(ctx.rangeStart, ctx.rangeEnd);
+  // The engine mutates per-fragment parse, buffer and timing statistics.
+  return [{ ...response, data: bytes }, {
+    ...stats, loaded: bytes.byteLength, total: bytes.byteLength,
+    loading: { ...stats.loading }, parsing: { ...stats.parsing }, buffering: { ...stats.buffering }
+  }, ctx, network];
+}
+
+/** Overlap the first clear fMP4 request per track with EXT-X-MAP. Use the engine's own
+ * loader and exact range semantics, even when the CDN disables caching. */
+export function firstSegmentLoader(Base: any, details: (level: number, track: string) => any): { FirstLoader: new (config: HlsConfig) => any; clear: () => void } {
+  const attempted = new Set<string>();
+  const requests = new Map<string, Pending>();
+
+  function clear() {
+    for (const request of requests.values()) request.loader?.destroy();
+    requests.clear();
+  }
+
+  function firstMedia(init: Context): Context | undefined {
+    const playlist = details(init.frag.level, init.frag.type);
+    const frag = playlist?.fragments?.[0];
+    if (!frag || playlist.live || frag.initSegment !== init.frag || init.frag.encrypted || frag.encrypted ||
+        frag.gap || playlist.startTimeOffset > 0 || !frag.url) return;
+    attempted.add(init.frag.type);
+    return {
+      frag, part: null, responseType: 'arraybuffer', url: frag.url, headers: {},
+      rangeStart: frag.byteRangeStartOffset || 0, rangeEnd: frag.byteRangeEndOffset || 0
+    };
+  }
+
+  function start(context: Context, config: LoaderConfiguration, settings: HlsConfig): Pending {
+    const loader = new Base(settings);
+    const result = new Promise<Success | null>(resolve => {
+      const fail = () => resolve(null);
+      loader.load(context, config, {
+        onSuccess: (...args: Success) => resolve(args),
+        onError: fail, onTimeout: fail, onAbort: fail
+      });
+    }).catch(() => null);
+    return { context, loader, result };
+  }
+
+  // Deliver the map as soon as its complete bytes arrive. This lets MSE
+  // initialize the decoder while the rest of the same HTTP response downloads.
+  function streamMap(init: Context, media: Context, end: number, cfg: LoaderConfiguration,
+    stats: Success[1]): Pending {
+    const control = new AbortController();
+    const cancel = () => control.abort();
+    const loader = { abort: cancel, destroy: cancel };
+    const timer = setTimeout(cancel, cfg.timeout || 10000);
+    let completeMap!: (data: Success | null) => void;
+    const result = new Promise<Success | null>(resolve => { completeMap = resolve; });
+    const started = performance.now();
+    const download = async (): Promise<Success | null> => {
+      const response = await fetch(init.url, {
+        headers: { Range: `bytes=0-${end - 1}` }, signal: control.signal
+      });
+      const range = response.headers.get('Content-Range');
+      if (response.status !== 206 || !response.body ||
+          (range && !range.startsWith(`bytes 0-${end - 1}/`))) throw new Error('Invalid range');
+      const reader = response.body.getReader();
+      const bytes = new Uint8Array(end);
+      let offset = 0;
+      let first = 0;
+      const snapshot = (): Success => [
+        { code: 206, url: response.url, data: bytes.buffer },
+        { ...stats, loading: { start: started, first, end: performance.now() } }, init, response
+      ];
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        const { value } = chunk;
+        if (!first) first = performance.now();
+        bytes.set(value, offset);
+        const previous = offset;
+        offset += value.length;
+        if (previous < init.rangeEnd! && offset >= init.rangeEnd!) {
+          completeMap(sliceRange(snapshot(), init));
+        }
+      }
+      if (offset !== end) throw new Error('Incomplete range');
+      return sliceRange(snapshot(), media);
+    };
+    const remaining = download().catch(() => {
+      cancel();
+      completeMap(null);
+      return null;
+    }).finally(() => clearTimeout(timer));
+    requests.set(init.frag.type, { context: media, loader, result: remaining });
+    // Ownership of cancellation transfers to the media request on map delivery.
+    return { context: init, loader: { abort: cancel }, result };
+  }
+
+  class FirstLoader extends Base {
+    private borrowed?: any;
+    private abortBorrowed?: () => void;
+    private cancelled = false;
+    constructor(private settings: HlsConfig) { super(settings); }
+
+    load(ctx: Context, cfg: LoaderConfiguration, cb: Callbacks) {
+      const track = ctx.frag.type;
+      if ((track !== 'main' && track !== 'audio') || ctx.part) return super.load(ctx, cfg, cb);
+      if (ctx.frag.sn === 'initSegment') {
+        const media = !attempted.has(track) && firstMedia(ctx);
+        if (!media) return super.load(ctx, cfg, cb);
+        const end = combinedEnd(ctx, media);
+        if (!end) {
+          super.load(ctx, cfg, cb);
+          requests.set(track, start(media, cfg, this.settings));
+          return;
+        }
+        if (/^https?:/.test(ctx.url) && typeof ReadableStream !== 'undefined' && typeof fetch === 'function'
+            && !this.settings.xhrSetup && !this.settings.fetchSetup) {
+          return this.consume(streamMap(ctx, media, end, cfg, this.stats), ctx, cfg, cb);
+        }
+        const combined = start({ ...ctx, rangeEnd: end }, cfg, this.settings);
+        const result = combined.result.then(data => {
+          if (this.cancelled || !data) return null;
+          const [response, , , network] = data;
+          const range = network?.getResponseHeader?.('Content-Range');
+          if (range && !range.startsWith(`bytes 0-${end - 1}/`)) return null;
+          if (response.code !== 206 || !(response.data instanceof ArrayBuffer)
+              || response.data.byteLength !== end) return null;
+          // Retain only the matching media range, never the intervening index.
+          requests.set(track, {
+            context: media, result: Promise.resolve(sliceRange(data, media)), loader: undefined
+          });
+          return sliceRange(data, ctx);
+        });
+        return this.consume({ ...combined, result }, ctx, cfg, cb);
+      }
+      attempted.add(track);
+      const pending = requests.get(track);
+      requests.delete(track);
+      const match = pending?.context;
+      if (!pending || !match || match.frag !== ctx.frag || match.url !== ctx.url ||
+          match.rangeStart !== ctx.rangeStart || match.rangeEnd !== ctx.rangeEnd) {
+        pending?.loader?.destroy();
+        return super.load(ctx, cfg, cb);
+      }
+      return this.consume(pending, ctx, cfg, cb);
+    }
+
+    private consume({ loader, result }: Pending, ctx: Context, cfg: LoaderConfiguration, cb: Callbacks) {
+      this.borrowed = loader;
+      this.context = ctx;
+      this.abortBorrowed = () => cb.onAbort?.(this.stats, ctx, null);
+      result.then(data => {
+        if (this.cancelled) return;
+        this.abortBorrowed = undefined;
+        if (!data) {
+          loader?.destroy?.();
+          this.borrowed = undefined;
+          return super.load(ctx, cfg, cb);
+        }
+        const [response, stats, , network] = data;
+        Object.assign(this.stats, stats);
+        cb.onProgress?.(this.stats, ctx, response.data as ArrayBuffer, network);
+        if (!this.cancelled) cb.onSuccess(response, this.stats, ctx, network);
+      });
+    }
+
+    abort() {
+      this.cancelled = true;
+      const notify = this.abortBorrowed;
+      this.abortBorrowed = undefined;
+      this.borrowed?.abort();
+      notify?.();
+      super.abort();
+    }
+
+    destroy() {
+      this.cancelled = true;
+      this.abortBorrowed = undefined;
+      this.borrowed?.destroy?.();
+      super.destroy();
+    }
+  }
+  return { FirstLoader, clear };
+}
