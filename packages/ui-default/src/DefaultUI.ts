@@ -95,7 +95,12 @@ export class DefaultUI {
     }
   }
 
-  constructor(player: PlayerPublicCore, target: HTMLElement | string, uiConfig: UIConfig = {}) {
+  constructor(
+    player: PlayerPublicCore,
+    target: HTMLElement | string,
+    uiConfig: UIConfig = {},
+    private readonly playback: Pick<PlayerPublicCore, 'play' | 'pause'> = player
+  ) {
     this.player = player;
     this.uiConfig = uiConfig;
     this.iconOverrides = { ...uiConfig.icons };
@@ -343,9 +348,7 @@ export class DefaultUI {
     };
 
     this.listen(this.playBtn, 'click', togglePlay);
-    this.listen(this.bigPlay, 'click', togglePlay);
     this.listen(this.videoEl, 'click', togglePlay);
-    this.listen(this.replayBtn, 'click', () => this.replay());
 
     this.listen(this.muteBtn, 'click', () => {
       this.player.setMuted(!this.player.getState().muted);
@@ -1013,17 +1016,17 @@ export class DefaultUI {
       return;
     }
     if (state.paused) {
-      this.player.play().catch((err: unknown) => {
+      this.playback.play().catch((err: unknown) => {
         console.error('[DefaultUI] Play failed:', err);
       });
       return;
     }
-    this.player.pause();
+    this.playback.pause();
   }
 
   private replay() {
     this.player.seek(0);
-    this.player.play().catch((err: unknown) => {
+    this.playback.play().catch((err: unknown) => {
       console.error('[DefaultUI] Replay failed:', err);
     });
   }

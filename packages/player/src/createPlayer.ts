@@ -1,3 +1,4 @@
+import { readMaster } from './earlyPlaylist';
 import { 
   CorePlayerController, 
   PlayerConfig, 
@@ -35,6 +36,8 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
   core.registry.register(new NativeEngine());
 
   let hlsRegistered = false;
+  let cancelMaster: (() => void) | undefined;
+  const masters = new WeakMap<PlayerSource, ReturnType<typeof readMaster>>();
   let dashRegistered = false;
 
   let ui: DefaultUI | null = null;
@@ -42,10 +45,15 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
   let analyticsObserver: AnalyticsObserver | null = null;
   let devtools: DevToolsOverlay | null = null;
 
+  // All controls share the pending load and cancellation token with the public API.
+  const playback = {
+    play: () => requestPlay(true),
+    pause: () => instance.pause()
+  };
   let headlessVideo: HTMLVideoElement | undefined;
   // Mount UI unless headless
   if (!config.ui?.headless) {
-    ui = new DefaultUI(core, target, config.ui);
+    ui = new DefaultUI(core, target, config.ui, playback);
   } else {
     // In headless mode, create a bare video element so engines and the benchmark
     // adapter can find/attach to it, then wire it up to core.
@@ -62,7 +70,7 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
     applyTheme(containerEl.querySelector('.flux-player-wrapper') || containerEl, config.theme || 'dark');
     
     // Keyboard bindings
-    keyboard = new KeyboardShortcuts(core, containerEl);
+    keyboard = new KeyboardShortcuts(core, containerEl, playback);
   }
 
   if (config.analytics) {
@@ -77,10 +85,12 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
     const detected = source.type && source.type !== 'auto' ? source.type : detectSourceType(source.src, source.mimeType);
     if ((detected === 'hls' || detected === 'auto') && !hlsRegistered) {
       try {
-        const mod = await import('@flux/engine-hls');
-        const engine = new mod.HlsEngine();
-        // Pre-warm hls.js before first load to reduce cold-start tail latency.
-        await engine.preload?.();
+        const [mod, library] = await Promise.all([
+          import('@flux/engine-hls'),
+          import('hls.js')
+        ]);
+        const engine = new mod.HlsEngine(source => masters.get(source));
+        await engine.preload(library);
         core.registry.register(engine);
         hlsRegistered = true;
       } catch (error) {
@@ -89,10 +99,12 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
     }
     if ((detected === 'dash' || detected === 'auto') && !dashRegistered) {
       try {
-        const mod = await import('@flux/engine-dash');
+        const [mod, library] = await Promise.all([
+          import('@flux/engine-dash'),
+          import('dashjs')
+        ]);
         const engine = new mod.DashEngine();
-        // Pre-warm dashjs before first load to reduce cold-start tail latency.
-        await engine.preload?.();
+        await engine.preload(library);
         core.registry.register(engine);
         dashRegistered = true;
       } catch (error) {
@@ -104,10 +116,12 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
   /**
    * Inject a `<link rel="preload" as="fetch">` for the manifest URL so the browser
    * starts fetching at high priority before hls.js / dashjs JavaScript even runs.
-   * Only active when manifestFastPath is enabled to avoid wasting bandwidth.
+   * Fast startup overlaps the playlist request with engine downloads unless explicitly disabled.
    */
   const injectManifestPreload = (src: string): (() => void) => {
-    if (!config.performance?.manifestFastPath) return () => undefined;
+    const perf = config.performance;
+    const enabled = perf?.manifestFastPath ?? (perf?.startupMode === 'fast-first-frame');
+    if (!enabled) return () => undefined;
     const link = document.createElement('link');
     link.rel = 'preload';
     link.as = 'fetch';
@@ -425,6 +439,7 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
       };
 
       const onGateSignal = () => {
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
         checkGate();
       };
 
@@ -516,15 +531,32 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
     metricsCollector.resetForNewSource();
     metricsCollector.onSourceLoadRequested();
     const removeWarmup = warmSourceOrigin(source.src);
-    const format = detectSourceType(source.src, source.mimeType);
-    const removePreload = [source.type, format].some(t => t === 'dash' || t === 'hls')
-      ? injectManifestPreload(source.src) : () => undefined;
+    cancelMaster?.();
+    const format = source.type && source.type !== 'auto' ? source.type : detectSourceType(source.src, source.mimeType);
+    const hints: Array<() => void> = [];
+    const controller = new AbortController();
+    const stop = () => {
+      controller.abort();
+      while (hints.length) hints.pop()?.();
+      if (cancelMaster === stop) {
+        masters.delete(source);
+        cancelMaster = undefined;
+      }
+    };
+    cancelMaster = stop;
+    if (format === 'hls' && config.performance?.startupMode === 'fast-first-frame'
+        && config.performance.manifestFastPath !== false && !source.drm
+        && !(navigator as any).connection?.saveData && typeof fetch !== 'undefined') {
+      masters.set(source, readMaster(source.src, controller.signal, url => hints.push(injectManifestPreload(url))));
+    } else if (format === 'hls' || format === 'dash') {
+      hints.push(injectManifestPreload(source.src));
+    }
     try {
       await ensureEngineRegistered(source);
       if (!destroyed && current === request) await core.load(source);
     } finally {
       removeWarmup();
-      removePreload();
+      stop();
     }
   };
   const load = (source: PlayerSource) => {
@@ -537,26 +569,30 @@ export function createPlayer(target: string | HTMLElement, config: PlayerConfig)
   };
   if (config.source) void load(config.source).catch(error => console.error('Autoload failed', error));
 
+  async function requestPlay(fromControls: boolean) {
+    const intent = ++playIntent;
+    metricsCollector.onPlayCalled();
+    if (pendingLoad) await pendingLoad;
+    if (destroyed || intent !== playIntent) return;
+    const perf = config.performance;
+    const immediate = perf?.startupMode === 'fast-first-frame' &&
+      perf.startupBufferSeconds === undefined && perf.startupStrategy !== 'safe';
+    // Preserve direct user gestures for native playback and browser autoplay policies.
+    if (!fromControls && !immediate && core.getState().currentTime === 0) await waitForStartupGate();
+    if (destroyed || intent !== playIntent) return;
+    return core.play();
+  }
+
   const instance: PlayerInstance = {
     load,
-    play: async () => {
-      const intent = ++playIntent;
-      metricsCollector.onPlayCalled();
-      if (pendingLoad) await pendingLoad;
-      if (destroyed || intent !== playIntent) return;
-      const perf = config.performance;
-      const immediate = perf?.startupMode === 'fast-first-frame' &&
-        perf.startupBufferSeconds === undefined && perf.startupStrategy !== 'safe';
-      if (!immediate && core.getState().currentTime === 0) await waitForStartupGate();
-      if (destroyed || intent !== playIntent) return;
-      return core.play();
-    },
+    play: () => requestPlay(false),
     pause: () => { ++playIntent; core.pause(); },
     destroy: async () => {
       if (destroyed) {
         return;
       }
       destroyed = true;
+      cancelMaster?.();
       if (ui) ui.destroy();
       if (keyboard) keyboard.destroy();
       if (analyticsObserver) analyticsObserver.destroy();

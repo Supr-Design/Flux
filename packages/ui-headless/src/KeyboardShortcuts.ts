@@ -5,7 +5,11 @@ export class KeyboardShortcuts {
   private target: HTMLElement;
   private handler: (e: KeyboardEvent) => void;
 
-  constructor(player: PlayerPublicCore, target: HTMLElement) {
+  constructor(
+    player: PlayerPublicCore,
+    target: HTMLElement,
+    private readonly playback: Pick<PlayerPublicCore, 'play' | 'pause'> = player
+  ) {
     this.player = player;
     this.target = target;
     
@@ -62,9 +66,9 @@ export class KeyboardShortcuts {
   private togglePlay() {
     const state = this.player.getState();
     if (state.paused) {
-      this.player.play().catch(() => {});
+      this.playback.play().catch(() => {});
     } else {
-      this.player.pause();
+      this.playback.pause();
     }
   }
 
