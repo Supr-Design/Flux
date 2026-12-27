@@ -1,4 +1,5 @@
-import type { BufferPolicy, IEngine, PlayerSource, EngineEvents } from '@flux/core';
+import { startupRange } from './startupRange';
+import type { BufferPolicy, EarlyDash, IEngine, PlayerSource, EngineEvents } from '@flux/core';
 
 export class DashEngine implements IEngine {
   public readonly id = 'dash';
@@ -17,6 +18,7 @@ export class DashEngine implements IEngine {
       startupMode: 'balanced' | 'fast-first-frame';
       startupBufferSeconds: number;
       manifestFastPath: boolean;
+      firstSegmentPrefetch: boolean;
     };
     abr: {
       startupProfile: 'fast' | 'balanced' | 'quality';
@@ -27,7 +29,8 @@ export class DashEngine implements IEngine {
     performance: {
       startupMode: 'balanced',
       startupBufferSeconds: 1.2,
-      manifestFastPath: false
+      manifestFastPath: false,
+      firstSegmentPrefetch: true
     },
     abr: {
       startupProfile: 'balanced',
@@ -40,10 +43,13 @@ export class DashEngine implements IEngine {
   private domListeners: Array<{event: string, handler: EventListener}> = [];
 
   private bufferPolicy?: BufferPolicy;
+  private startup?: ReturnType<typeof startupRange>;
+
+  constructor(private readonly takeEarly?: (source: PlayerSource) => EarlyDash | undefined) {}
 
   setRuntimeConfig(config: {
     bufferPolicy?: BufferPolicy;
-    performance?: { startupMode?: 'balanced' | 'fast-first-frame'; startupBufferSeconds?: number; manifestFastPath?: boolean };
+    performance?: { startupMode?: 'balanced' | 'fast-first-frame'; startupBufferSeconds?: number; manifestFastPath?: boolean; firstSegmentPrefetch?: boolean };
     abr?: { startupProfile?: 'fast' | 'balanced' | 'quality'; upgradeAggression?: 'low' | 'medium' | 'high'; rebufferSafetyBias?: 'low' | 'medium' | 'high' };
   }): void {
     this.bufferPolicy = config.bufferPolicy;
@@ -51,7 +57,8 @@ export class DashEngine implements IEngine {
       performance: {
         startupMode: config.performance?.startupMode ?? this.runtimeConfig.performance.startupMode,
         startupBufferSeconds: config.performance?.startupBufferSeconds ?? this.runtimeConfig.performance.startupBufferSeconds,
-        manifestFastPath: config.performance?.manifestFastPath ?? this.runtimeConfig.performance.manifestFastPath
+        manifestFastPath: config.performance?.manifestFastPath ?? this.runtimeConfig.performance.manifestFastPath,
+        firstSegmentPrefetch: config.performance?.firstSegmentPrefetch ?? true
       },
       abr: {
         startupProfile: config.abr?.startupProfile ?? this.runtimeConfig.abr.startupProfile,
@@ -155,6 +162,8 @@ export class DashEngine implements IEngine {
     this.bufferPolicy?.finish();
     this.retryCount = 0;
 
+    this.startup?.clear();
+    this.startup = undefined;
     const dashjs = await this.ensureDashJs();
     if (version !== this.loadVersion) return;
     
@@ -163,6 +172,14 @@ export class DashEngine implements IEngine {
     }
     
     this.player = dashjs.MediaPlayer().create();
+    const early = this.takeEarly?.(source);
+    const merge = this.runtimeConfig.performance.firstSegmentPrefetch && !source.drm &&
+      !(navigator as any).connection?.saveData;
+    if ((merge || early) && this.player.addRequestInterceptor && this.player.addResponseInterceptor) {
+      this.startup = startupRange(early, merge);
+      this.player.addRequestInterceptor(this.startup.onRequest);
+      this.player.addResponseInterceptor(this.startup.onResponse);
+    }
     this.emit('telemetry', { name: 'manifest_parse_started', at: Date.now() });
 
     const startupProfile = this.runtimeConfig.abr.startupProfile;
@@ -624,6 +641,8 @@ export class DashEngine implements IEngine {
     this.cancelPendingLoad?.();
     this.cancelPendingLoad = undefined;
     this.unbindDomEvents();
+    this.startup?.clear();
+    this.startup = undefined;
     if (this.player) {
       this.player.destroy();
       this.player = null;

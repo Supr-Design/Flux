@@ -277,3 +277,11 @@ export interface IEngine {
   on<K extends keyof EngineEvents>(event: K, cb: (payload: EngineEvents[K]) => void): () => void;
   off<K extends keyof EngineEvents>(event: K, cb: (payload: EngineEvents[K]) => void): void;
 }
+
+/** Startup data requested while the DASH library is still downloading. */
+export interface EarlyDash {
+  manifest: Promise<{ url: string; text: string } | null>;
+  /** Setup data and index of each predicted file, by URL. */
+  ranges: Map<string, { init: string; index: string; data: Promise<ArrayBuffer | null> }>;
+  abort(): void;
+}

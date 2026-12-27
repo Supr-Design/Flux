@@ -271,6 +271,36 @@ test('a rejected combined HLS range falls back to the original requests', async 
   expect(ranges.slice(0, 3)).toEqual(['bytes=0-59672', 'bytes=0-875', 'bytes=1076-59672']);
 });
 
+for (const rejected of [false, true]) {
+  test(`DASH ${rejected ? 'recovers when a server rejects' : 'sends'} one combined setup range per track`, async ({ page }) => {
+    const ranges: string[] = [];
+    // HLS may still finish a track change while DASH loads. Tag only the DASH
+    // manifest's media URLs so requests from both engines remain distinguishable.
+    await page.route('**/films/sintel/trailer.mpd', async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replaceAll('.mp4</BaseURL>', '.mp4?dash-track=1</BaseURL>');
+      await route.fulfill({ response, body });
+    });
+    await page.route(/\/films\/sintel\/[^/]+\.mp4\?dash-track=1$/, async route => {
+      const file = new URL(route.request().url()).pathname.split('/').pop();
+      const range = route.request().headers().range;
+      ranges.push(`${file} ${range}`);
+      if (rejected && /^bytes=0-(107[56]|955|984)$/.test(range)) return route.fulfill({ status: 416 });
+      await route.continue();
+    });
+    await page.getByRole('button', { name: /MPEG-DASH/ }).click();
+    await page.locator('.flux-player-big-play').click();
+    await expect.poll(() => page.locator('#player .flux-player-video')
+      .evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(0.2);
+    const merged = ranges.filter(r => /bytes=0-(107[56]|955|984)$/.test(r));
+    expect(merged.some(r => r.startsWith('v'))).toBe(true);
+    expect(merged.some(r => r.startsWith('Stereo') || r.startsWith('Mono'))).toBe(true);
+    expect(new Set(merged).size).toBe(merged.length);
+    // Separate index and initialization requests appear only after a rejection.
+    expect(ranges.some(r => /bytes=(0-87[56]|87[67]-107[56]|0-767|768-955|0-796|797-984)$/.test(r)), ranges.join(', ')).toBe(rejected);
+  });
+}
+
 test('Pages lab measures both streaming engines and exports results', async ({ page }) => {
   test.skip(!process.env.FLUX_DEMO_URL, 'The combined lab is part of the production build');
   await page.getByRole('link', { name: /Compare player speeds/ }).click();
@@ -312,4 +342,28 @@ test('a delayed HLS segment expands the buffer before quality recovery', async (
   expect(targets[1].payload.risk).toBe(true);
   const release = trace.find((e: any) => e.event === 'startup_quality_cap_released');
   if (release) expect(release.at).toBeGreaterThanOrEqual(targets[2].at);
+});
+
+test('DASH retries the original index after a same-size response from the wrong offset', async ({ page }) => {
+  let injected = false;
+  let retried = false;
+  await page.route('**/films/sintel/v*.mp4', async route => {
+    const range = route.request().headers().range ?? '';
+    const merged = /^bytes=0-(107[56])$/.exec(range);
+    if (merged && !injected) {
+      injected = true;
+      const end = Number(merged[1]);
+      return route.fulfill({
+        status: 206, contentType: 'video/mp4', body: Buffer.alloc(end + 1),
+        headers: { 'Content-Range': 'bytes 1-' + (end + 1) + '/500000' }
+      });
+    }
+    if (injected && /^bytes=87[67]-107[56]$/.test(range)) retried = true;
+    await route.continue();
+  });
+  await page.getByRole('button', { name: /MPEG-DASH/ }).click();
+  await page.locator('.flux-player-big-play').click();
+  await expect.poll(() => page.locator('#player .flux-player-video')
+    .evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(0.2);
+  expect(injected && retried).toBe(true);
 });
