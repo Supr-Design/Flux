@@ -154,3 +154,15 @@ test('playback-only entry mounts a bare video and exposes startup milestones', a
   await player.destroy();
   expect(document.querySelector('#player > video')).toBeNull();
 });
+
+test('channel switching respects pause while the load is pending', async () => {
+  const player = createPlayer('#player', { source: { src: 'first.mp4' } });
+  await vi.waitFor(() => expect(player.getState().source?.src).toBe('first.mp4'));
+  const change = player.switchChannel({ src: 'next.mp4' });
+  player.pause();
+  await change;
+  expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  expect(player.getState().source?.src).toBe('next.mp4');
+  await player.destroy();
+  await expect(player.prepareChannel({ src: 'test.mpd' })).rejects.toThrow('destroyed');
+});

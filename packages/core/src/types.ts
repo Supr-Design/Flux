@@ -201,6 +201,8 @@ export interface StartupMetrics {
 }
 
 export interface PlayerInstance {
+  prepareChannel(source: PlayerSource): Promise<void>;
+  switchChannel(source: PlayerSource): Promise<void>;
   load(source: PlayerSource): Promise<void>;
   play(): Promise<void>;
   pause(): void;

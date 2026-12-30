@@ -44,11 +44,11 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
   // Register Engines out of the box
   core.registry.register(new NativeEngine());
 
-  let hlsRegistered = false;
+  let hlsRegistered: Promise<void> | undefined;
   let cancelMaster: (() => void) | undefined;
   const masters = new WeakMap<PlayerSource, ReturnType<typeof readMaster>>();
   const manifests = new WeakMap<PlayerSource, ReturnType<typeof readDash>>();
-  let dashRegistered = false;
+  let dashRegistered: Promise<void> | undefined;
 
   let ui: DefaultUI | null = null;
   let keyboard: KeyboardShortcuts | null = null;
@@ -94,7 +94,7 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
   const ensureEngineRegistered = async (source: PlayerSource) => {
     const detected = source.type && source.type !== 'auto' ? source.type : detectSourceType(source.src, source.mimeType);
     const jobs: Promise<void>[] = [];
-    if ((detected === 'hls' || detected === 'auto') && !hlsRegistered) jobs.push((async () => {
+    if ((detected === 'hls' || detected === 'auto')) jobs.push(hlsRegistered ??= (async () => {
       try {
         const [mod, library] = await Promise.all([
           import('@flux/engine-hls'),
@@ -103,12 +103,12 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
         const engine = new mod.HlsEngine(source => masters.get(source));
         await engine.preload(library);
         core.registry.register(engine);
-        hlsRegistered = true;
       } catch (error) {
+        hlsRegistered = undefined;
         console.warn('Failed to lazy load HLS engine', error);
       }
     })());
-    if ((detected === 'dash' || detected === 'auto') && !dashRegistered) jobs.push((async () => {
+    if ((detected === 'dash' || detected === 'auto')) jobs.push(dashRegistered ??= (async () => {
       try {
         const [mod, library] = await Promise.all([
           import('@flux/engine-dash'),
@@ -117,8 +117,8 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
         const engine = new mod.DashEngine(source => manifests.get(source));
         await engine.preload(library);
         core.registry.register(engine);
-        dashRegistered = true;
       } catch (error) {
+        dashRegistered = undefined;
         console.warn('Failed to lazy load DASH engine', error);
       }
     })());
@@ -173,6 +173,11 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
 
     appendLink('preconnect', origin);
     appendLink('dns-prefetch', origin);
+    if (persistedOriginWarmups.size >= 8) {
+      const oldest = persistedOriginWarmups.keys().next().value!;
+      persistedOriginWarmups.get(oldest)?.forEach(link => link.remove());
+      persistedOriginWarmups.delete(oldest);
+    }
     persistedOriginWarmups.set(origin, created);
 
     // Intentionally keep warmups mounted to maximize connection/cache reuse.
@@ -548,6 +553,42 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
   let request = 0;
   let playIntent = 0;
   let pendingLoad: Promise<void> | null = null;
+  type Prepared = {
+    src: string;
+    controller: AbortController;
+    master?: ReturnType<typeof readMaster>;
+    dash?: ReturnType<typeof readDash>;
+    timer: ReturnType<typeof setTimeout>;
+  };
+  let prepared: Prepared | undefined;
+  function discardChannel() {
+    if (!prepared) return;
+    clearTimeout(prepared.timer);
+    prepared.controller.abort();
+    prepared.dash?.abort();
+    prepared = undefined;
+  }
+
+  async function prepareChannel(source: PlayerSource) {
+    if (destroyed) throw new Error('Player has been destroyed');
+    discardChannel();
+    const network = (navigator as any).connection;
+    if (document.hidden || network?.saveData || ['slow-2g', '2g', '3g'].includes(network?.effectiveType)) return;
+    const format = source.type && source.type !== 'auto' ? source.type : detectSourceType(source.src, source.mimeType);
+    if (format !== 'hls' && format !== 'dash') return;
+    const ready = ensureEngineRegistered(source);
+    if (source.drm || source.preroll || config.performance?.manifestFastPath === false || typeof fetch === 'undefined') return ready;
+    const controller = new AbortController();
+    prepared = { src: source.src, controller, timer: setTimeout(discardChannel, 5000) };
+    if (format === 'hls') {
+      prepared.master = readMaster(source.src, controller.signal, () => {}).then(data =>
+        data?.text.includes('#EXT-X-STREAM-INF:') ? data : null);
+    } else {
+      prepared.dash = readDash(source.src, 0, false);
+    }
+    await Promise.all([ready, prepared.master, prepared.dash?.manifest]);
+  }
+
   const loadSource = async (source: PlayerSource) => {
     if (destroyed) throw new Error('Player has been destroyed');
     const current = ++request;
@@ -560,7 +601,14 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
     const registration = ensureEngineRegistered(source);
     const hints: Array<() => void> = [];
     let loaded = false;
-    const controller = new AbortController();
+    const warm = prepared?.src === source.src && !source.drm && !source.preroll &&
+      !(navigator as any).connection?.saveData && (format === 'hls' ? prepared.master : format === 'dash' && prepared.dash)
+      ? prepared : undefined;
+    if (warm) {
+      clearTimeout(warm.timer);
+      prepared = undefined;
+    } else discardChannel();
+    const controller = warm?.controller ?? new AbortController();
     const stop = () => {
       controller.abort();
       while (hints.length) hints.pop()?.();
@@ -578,10 +626,10 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
       && !(navigator as any).connection?.saveData && typeof fetch !== 'undefined';
     if (format === 'dash' && early) {
       const profile = config.abr?.startupProfile;
-      manifests.set(source, readDash(source.src, profile === 'fast' ? 350000 : profile === 'quality' ? 1400000 : 800000,
+      manifests.set(source, warm?.dash ?? readDash(source.src, profile === 'fast' ? 350000 : profile === 'quality' ? 1400000 : 800000,
         config.performance?.firstSegmentPrefetch !== false));
     } else if (format === 'hls' && early) {
-      masters.set(source, readMaster(source.src, controller.signal, url => {
+      masters.set(source, warm?.master ?? readMaster(source.src, controller.signal, url => {
         if (config.performance?.startupMode === 'fast-first-frame') hints.push(injectManifestPreload(url));
       }));
     } else if (format === 'hls' || format === 'dash') {
@@ -625,6 +673,12 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
 
   const instance: PlayerInstance = {
     load,
+    prepareChannel,
+    switchChannel: source => {
+      load({ ...source, autoplay: false });
+      return requestPlay(false);
+    },
+    previewSeek: time => { if (config.performance?.seekPrefetch) core.previewSeek(time); },
     play: () => requestPlay(false),
     pause: () => { ++playIntent; core.pause(); },
     destroy: async () => {
@@ -632,6 +686,7 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
         return;
       }
       destroyed = true;
+      discardChannel();
       cancelMaster?.();
       media?.removeEventListener('loadedmetadata', metadata);
       media?.removeEventListener('loadeddata', data);
