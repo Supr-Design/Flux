@@ -145,3 +145,32 @@ test('releases audio waiting for the video timeline without a scheduler delay', 
   await report('main');
   expect(tick).toHaveBeenCalledOnce();
 });
+
+test.each([0, 1, 2])('respects the next automatic HLS level (%i) when refilling', async next => {
+  const engine = new HlsEngine();
+  const video = document.createElement('video');
+  Object.defineProperties(video, {
+    paused: { value: false },
+    buffered: { value: { length: 1, start: () => 0, end: () => 36 } }
+  });
+  await engine.preload({ default: FakeHls } as any);
+  engine.setRuntimeConfig({ bufferPolicy: {
+    finish: vi.fn(), enableAdaptiveReserve: vi.fn(), observeVideo: () => ({ seconds: 1 })
+  } as any });
+  engine.attach(video);
+  FakeHls.levelCount = 3;
+  await engine.load({ src: 'film.m3u8' });
+  const hls = FakeHls.instances[0];
+  const trigger = vi.fn();
+  Object.assign(hls, { trigger, maxAutoLevel: 2, nextAutoLevel: next, autoLevelEnabled: true });
+  for (const l of hls.levels) Object.assign(l, { details: { live: false } });
+  for (let sn = 4; sn <= 8; sn++) {
+    const frag = { type: 'main', sn, level: sn === 8 ? 1 : 0, start: sn * 4, end: sn * 4 + 4,
+      duration: 4, stats: { loaded: 100, loading: { start: 0, end: 10 } } };
+    for (const event of ['FRAG_LOADED', 'FRAG_BUFFERED']) {
+      for (const handler of hls.handlers.get(event)!) handler(event, { frag });
+    }
+  }
+  expect(trigger.mock.calls.filter(call => call[0] === 'BUFFER_FLUSHING')).toHaveLength(next > 0 ? 1 : 0);
+  await engine.destroy();
+});

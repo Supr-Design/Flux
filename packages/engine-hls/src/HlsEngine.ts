@@ -501,16 +501,21 @@ export class HlsEngine implements IEngine {
           for (const [sn, old] of bufferedVideo) if (old.end < video.currentTime) bufferedVideo.delete(sn);
           bufferedVideo.set(frag.sn, frag);
           const seconds = arrival.get(frag);
-          const bitrate = hls.levels[frag.level]?.maxBitrate || hls.levels[frag.level]?.bitrate;
-          const range = seconds && bitrate > 0 && !policy.underPressure && hls.autoLevelEnabled && !video.paused &&
-            !video.seeking && frag.level > 0 && hls.nextAutoLevel >= frag.level
+          const canRefill = seconds && !policy.underPressure && hls.autoLevelEnabled &&
+            !video.paused && !video.seeking && frag.level > 0;
+          const next = canRefill ? hls.nextAutoLevel : -1;
+          // A scheduled upshift can refill the gap at the new level directly.
+          // Charge the actual requested level so we do not flush it again.
+          const target = hls.levels[next];
+          const bitrate = target?.maxBitrate || target?.bitrate;
+          const range = seconds && next >= frag.level && bitrate > 0 && next <= hls.maxAutoLevel
             ? replacementRange(bufferedVideo.values(), frag, video.currentTime, seconds, video.playbackRate, bitrate) : undefined;
           if (range && (this.getBufferedAheadSeconds() ?? 0) >= range.endOffset - video.currentTime - 0.1 &&
-              replacements.allow(frag.level, range.endOffset - range.startOffset + 0.5, bitrate)) {
+              replacements.allow(next, range.endOffset - range.startOffset + 0.5, bitrate)) {
             for (const [sn, old] of bufferedVideo) if (old.end > range.startOffset && old.start < range.endOffset) bufferedVideo.delete(sn);
             const type = hls.audioTracks.some((track: any) => track.url) ? 'video' : null;
             hls.trigger(HlsCtor.Events.BUFFER_FLUSHING, { ...range, type });
-            this.emit('telemetry', { name: 'abr_buffer_replaced', at: Date.now(), data: { ...range, level: frag.level } });
+            this.emit('telemetry', { name: 'abr_buffer_replaced', at: Date.now(), data: { ...range, level: next } });
           }
         }
         if (firstFragBuffered) {
