@@ -40,19 +40,26 @@ export interface EarlyManifest {
   text: string;
   size: number;
   response: Response;
+  playlists?: Map<string, Promise<EarlyManifest | null>>;
 }
 
-export function readMaster(src: string, signal: AbortSignal, hint: (url: string) => void) {
+export function readMaster(src: string, signal: AbortSignal, hint: (url: string) => void,
+    overlapSingle = false): Promise<EarlyManifest | null> {
   const started = performance.now();
-  return fetch(src, { signal }).then(async response => {
+  return fetch(src, { signal, priority: 'high' }).then(async response => {
     const first = performance.now();
     if (!response.ok) return null;
     const text = await response.text();
     const end = performance.now();
     if (signal.aborted || !text.startsWith('#EXTM3U')) return null;
+    const playlists = new Map<string, Promise<EarlyManifest | null>>();
     if (text.length <= 256 * 1024) {
-      for (const url of startupPlaylists(text, response.url)) hint(url);
+      const single = overlapSingle && text.split('#EXT-X-STREAM-INF:').length === 2;
+      for (const url of startupPlaylists(text, response.url)) {
+        if (single) playlists.set(url, readMaster(url, signal, () => {}));
+        else hint(url);
+      }
     }
-    return { url: response.url, started, first, end, text, response, size: new TextEncoder().encode(text).length };
+    return { url: response.url, started, first, end, text, response, playlists, size: new TextEncoder().encode(text).length };
   }).catch(() => null);
 }

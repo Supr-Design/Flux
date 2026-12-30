@@ -3,6 +3,7 @@ import type { LoaderCallbacks, LoaderConfiguration, PlaylistLoaderContext } from
 type Result = {
   url: string; text: string; started: number; first: number;
   end: number; size: number; response: Response;
+  playlists?: Map<string, MasterRequest>;
 };
 
 export type MasterRequest = Promise<Result | null>;
@@ -11,14 +12,17 @@ export type MasterRequest = Promise<Result | null>;
  * live refreshes, use the library loader. */
 export function manifestLoader(Base: any, src: string, request: MasterRequest): any {
   let available = true;
+  let playlists: Map<string, MasterRequest> | undefined;
   return class extends Base {
     private stop?: () => void;
 
     load(ctx: PlaylistLoaderContext, cfg: LoaderConfiguration, cb: LoaderCallbacks<PlaylistLoaderContext>) {
-      if (!available || ctx.type !== 'manifest' || new URL(ctx.url, document.baseURI).href !== new URL(src, document.baseURI).href) {
-        return super.load(ctx, cfg, cb);
-      }
-      available = false;
+      const url = new URL(ctx.url, document.baseURI).href;
+      const master = available && ctx.type === 'manifest' && url === new URL(src, document.baseURI).href;
+      const pending = master ? request : (ctx.type === 'level' || ctx.type === 'audioTrack') && playlists?.get(url);
+      if (!pending) return super.load(ctx, cfg, cb);
+      if (master) available = false;
+      else playlists?.delete(url);
       this.context = ctx;
       let active = true;
       const timer = setTimeout(() => {
@@ -31,10 +35,11 @@ export function manifestLoader(Base: any, src: string, request: MasterRequest): 
         clearTimeout(timer);
         this.stop = undefined;
       };
-      request.then(result => {
+      pending.then(result => {
         if (!active) return;
         this.stop?.();
         if (!result) return super.load(ctx, cfg, cb);
+        if (master) playlists = result.playlists;
         this.stats.loaded = this.stats.total = result.size;
         Object.assign(this.stats.loading, { start: result.started, first: result.first, end: result.end });
         cb.onSuccess({ url: result.url, data: result.text, code: result.response.status },

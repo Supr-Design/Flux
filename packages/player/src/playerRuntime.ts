@@ -480,7 +480,7 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
         };
 
         const callbackId = video.requestVideoFrameCallback((_time, frame) => {
-          if (metricsCollector.getStartupMetrics().firstFrameAt === null) {
+          if (!metricsCollector.hasFirstFrame) {
             metricsCollector.onTelemetry('frame_presented', Date.now(), {
               decodeMs: typeof frame.processingDuration === "number" && Number.isFinite(frame.processingDuration) ? frame.processingDuration * 1000 : null,
               width: frame.width, height: frame.height, presentedFrames: frame.presentedFrames
@@ -609,7 +609,9 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
       prepared = undefined;
     } else discardChannel();
     const controller = warm?.controller ?? new AbortController();
+    let expiry: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
+      clearTimeout(expiry);
       controller.abort();
       while (hints.length) hints.pop()?.();
       if (cancelMaster === stop) {
@@ -631,7 +633,8 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
     } else if (format === 'hls' && early) {
       masters.set(source, warm?.master ?? readMaster(source.src, controller.signal, url => {
         if (config.performance?.startupMode === 'fast-first-frame') hints.push(injectManifestPreload(url));
-      }));
+      }, config.performance?.firstSegmentPrefetch !== false && !document.hidden &&
+        !['slow-2g', '2g', '3g'].includes((navigator as any).connection?.effectiveType)));
     } else if (format === 'hls' || format === 'dash') {
       hints.push(injectManifestPreload(source.src));
     }
@@ -641,8 +644,11 @@ export function mountPlayer(target: string | HTMLElement, config: PlayerConfig, 
       loaded = true;
     } finally {
       removeWarmup();
-      // DASH reads its startup ranges after load resolves. The next load or destroy ends them.
-      if (!loaded || format !== 'dash') stop();
+      // HLS resolves on master parsing, before its child playlists have arrived.
+      // Bound their lifetime and still cancel immediately on switch or destroy.
+      if (loaded && format === 'hls' && masters.has(source) && current === request && !destroyed) {
+        expiry = setTimeout(stop, 5000);
+      } else if (!loaded || format !== 'dash') stop();
     }
   };
   const load = (source: PlayerSource) => {

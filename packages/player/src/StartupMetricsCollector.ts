@@ -196,6 +196,10 @@ export class StartupMetricsCollector {
     this.pushTrace('error', 'error', error);
   }
 
+  get hasFirstFrame(): boolean {
+    return this.startup.firstFrameAt !== null;
+  }
+
   getStartupMetrics(): StartupMetrics {
     const s = this.startup;
     const diff = (a: number | null, b: number | null): number | null =>

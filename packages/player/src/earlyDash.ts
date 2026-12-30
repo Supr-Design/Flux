@@ -84,7 +84,7 @@ export function readDash(src: string, videoBitrate: number, prefetch: boolean): 
 
   const manifest = (async () => {
     try {
-      const response = await fetch(src, { signal });
+      const response = await fetch(src, { signal, priority: 'high' });
       if (!response.ok) return null;
       const text = await response.text();
       // A live manifest must be current when dash.js starts its clock, so let dash.js fetch it.
