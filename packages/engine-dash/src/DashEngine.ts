@@ -43,6 +43,7 @@ export class DashEngine implements IEngine {
   private domListeners: Array<{event: string, handler: EventListener}> = [];
 
   private bufferPolicy?: BufferPolicy;
+  private ladder?: any[];
   private startup?: ReturnType<typeof startupRange>;
 
   constructor(private readonly takeEarly?: (source: PlayerSource) => EarlyDash | undefined) {}
@@ -162,6 +163,7 @@ export class DashEngine implements IEngine {
     this.bufferPolicy?.finish();
     this.retryCount = 0;
 
+    this.ladder = undefined;
     this.startup?.clear();
     this.startup = undefined;
     const dashjs = await this.ensureDashJs();
@@ -195,8 +197,10 @@ export class DashEngine implements IEngine {
 
     this.player.updateSettings({
       streaming: {
+        capabilities: { useMediaCapabilitiesApi: true },
         buffer: {
-          fastSwitchEnabled: manifestFastPath,
+          fastSwitchEnabled: manifestFastPath && !(navigator as any).connection?.saveData,
+          bufferToKeep: (navigator as any).deviceMemory <= 2 ? 10 : 20,
           bufferTimeDefault: manifestFastPath ? 4 : 12
         },
         trackSwitchMode: {
@@ -273,8 +277,15 @@ export class DashEngine implements IEngine {
         const next = ladder[current + 1];
         if (current >= 0 && request.representation?.id === ladder[current].id &&
             next?.bitrate > ladder[current].bitrate && next.bitrate <= decision.recoveryBudget) {
-          player.setRepresentationForTypeByIndex('video', current + 1, false);
-          this.emit('telemetry', { name: 'abr_recovery', at: Date.now(), data: { from: current, to: current + 1 } });
+          // One recommendation per recovery. Skip an intermediate rung only
+          // with a deep reserve and three transfers supporting the higher rate.
+          const higher = ladder[current + 2];
+          const skip = decision.deadline >= Math.max(28, 6 * request.duration) &&
+            higher?.bitrate > next.bitrate && higher.bitrate <= decision.recoveryBudget &&
+            !(navigator as any).connection?.saveData && this.runtimeConfig.abr.upgradeAggression !== 'low';
+          const to = current + (skip ? 2 : 1);
+          player.setRepresentationForTypeByIndex('video', to, false);
+          this.emit('telemetry', { name: 'abr_recovery', at: Date.now(), data: { from: current, to } });
         }
       }
       if (decision?.downgrade && !video.paused && Date.now() - this.lastRebufferDowngradeAt >= 4000) {
@@ -292,6 +303,7 @@ export class DashEngine implements IEngine {
     });
 
     this.player.on(dashjs.MediaPlayer.events.TRACK_CHANGE_RENDERED, () => {
+      this.ladder = undefined;
       this.syncTracks();
     });
 
@@ -379,8 +391,8 @@ export class DashEngine implements IEngine {
   }
 
   private setBufferTarget(target: number) {
-    // Raising bufferTimeDefault also makes dash.js choose lower quality. That is deliberate: in varied
-    // 3-minute network tests, settings that recovered quality sooner spent this reserve and froze.
+    // Keep the full reserve at every quality. A smaller BOLA target traded
+    // seconds of playback for sharper frames on abrupt throughput drops.
     this.player?.updateSettings({ streaming: { buffer: {
       bufferTimeDefault: target, bufferTimeAtTopQuality: target, bufferTimeAtTopQualityLongForm: target
     } } });
@@ -388,6 +400,11 @@ export class DashEngine implements IEngine {
 
   private registerTrackSyncEvents() {
     if (!this.player || !this.dashjs) return;
+
+    for (const key of ['MANIFEST_LOADED', 'STREAM_UPDATED', 'PERIOD_SWITCH_STARTED', 'PERIOD_SWITCH_COMPLETED']) {
+      const event = this.dashjs.MediaPlayer.events[key];
+      if (event) this.player.on(event, () => { this.ladder = undefined; });
+    }
 
     const candidateEventKeys = [
       'CAN_PLAY',
@@ -474,16 +491,17 @@ export class DashEngine implements IEngine {
 
   private getQualityLadder(): any[] {
     if (!this.player) return [];
+    if (this.ladder) return this.ladder;
     const p = this.player as any;
 
     const bitrateInfo = p.getBitrateInfoListFor?.('video');
     if (Array.isArray(bitrateInfo) && bitrateInfo.length > 0) {
-      return bitrateInfo;
+      return this.ladder = bitrateInfo;
     }
 
     const reps = p.getRepresentationsByType?.('video');
     if (Array.isArray(reps) && reps.length > 0) {
-      return reps.map((rep: any, index: number) => ({
+      return this.ladder = reps.map((rep: any, index: number) => ({
         qualityIndex: rep.qualityIndex ?? index,
         bitrate: rep.bandwidth ?? rep.bitrate,
         width: rep.width,
@@ -654,6 +672,7 @@ export class DashEngine implements IEngine {
     this.cancelPendingLoad?.();
     this.cancelPendingLoad = undefined;
     this.unbindDomEvents();
+    this.ladder = undefined;
     this.startup?.clear();
     this.startup = undefined;
     if (this.player) {
