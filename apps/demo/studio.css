@@ -643,3 +643,11 @@ footer p {
 .guide-steps { padding-inline-start: 1.6em; }
 .guide-steps > li { padding-inline-start: .4em; margin-block: .9em; max-width: 80ch; }
 .guide-steps > li::marker { font-weight: 650; }
+
+.switch-note { font-size: 13px; color: var(--muted); line-height: 1.45; margin: 0 0 14px; }
+.reserve { margin: 18px 0 12px; padding-block: 12px; border-block: 1px solid var(--line); }
+.reserve > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
+.reserve label { font-size: 14px; font-weight: 600; }
+.reserve output { font: 14px ui-monospace, monospace; }
+.reserve meter { display: block; width: 100%; height: 18px; margin: 4px 0; }
+.reserve > div:last-child { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }

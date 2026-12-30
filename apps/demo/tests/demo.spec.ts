@@ -367,3 +367,22 @@ test('DASH retries the original index after a same-size response from the wrong 
     .evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(0.2);
   expect(injected && retried).toBe(true);
 });
+
+test('prepares DASH while HLS plays and shows the new buffer in Analytics', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', req => {
+    if (req.url().endsWith('/sintel/trailer.mpd')) requests.push(req.url());
+  });
+  await page.locator('.flux-player-big-play').click();
+  await expect(page.locator('#statusPlayback')).toHaveText('playing');
+  const dash = page.getByRole('button', { name: /MPEG-DASH/ });
+  await dash.focus();
+  await expect.poll(() => requests.length).toBe(1);
+  await expect(page.locator('#demoTitle')).toHaveText('HLS streaming');
+  await dash.click();
+  await expect(page.locator('#sessionSignal')).toHaveText('Playing MPEG-DASH');
+  await page.getByRole('tab', { name: 'Analytics' }).click();
+  await expect(page.locator('#reserveValue')).toHaveText(/\d+\.\d s/);
+  await expect.poll(() => page.locator('#reserveMeter').evaluate(el => (el as HTMLMeterElement).value)).toBeGreaterThan(0);
+  expect(requests).toHaveLength(1);
+});

@@ -35,6 +35,7 @@
           <section class="tool-pane" role="tabpanel" id="pane-library" aria-labelledby="tool-library" tabindex="0">
             <div class="library">
               <h2>Demo library</h2>
+              <p class="switch-note">While playing, hover or focus the other HLS or DASH title to prepare it. Select it to switch and play.</p>
               <div id="examples"></div>
             </div>
           </section>
@@ -73,7 +74,7 @@
           >
             <article class="card" id="traceCard">
               <h2>Session Trace</h2>
-              <p>QoE timeline and runtime health snapshot for this playback session.</p>
+              <p>Watch the buffer refill and quality recover during playback.</p>
               <div class="trace-header">
                 <div class="kpi">
                   <span class="kpi-label">Startup</span><span class="kpi-value" id="kpiStartup">n/a</span>
@@ -87,6 +88,11 @@
                 <div class="kpi">
                   <span class="kpi-label">Dropped Frames</span><span class="kpi-value" id="kpiDropped">n/a</span>
                 </div>
+              </div>
+              <div class="reserve">
+                <div><label for="reserveMeter">Buffered ahead</label><output id="reserveValue">Waiting for media</output></div>
+                <meter id="reserveMeter" min="0" max="48" value="0"></meter>
+                <div><span id="reserveTarget">No target yet</span><span id="recoveryCount">0 upgrades requested</span></div>
               </div>
               <div id="traceChart" class="chart" aria-label="QoE timeline chart"></div>
               <div class="trace-footnote" id="traceFootnote">
@@ -226,6 +232,7 @@
           <a href="#docs-source">Build from source</a>
           <a href="#docs-release">Install a release</a>
           <a href="#docs-embed">Embed examples</a>
+          <a href="#docs-streaming">Streaming and recovery</a>
           <a href="#docs-methods">Player methods</a>
         </nav>
       </header>
@@ -258,7 +265,7 @@
         </figure>
         <article class="doc-card full">
           <h3 id="docs-npm">Set up your first player</h3>
-          <p>This example puts a working film on a plain web page. You’ll need a text editor and Node.js 22.12 or later, which includes the npm command. If your site already uses Vite, start in that project and run <code>npm install @supr-design/flux-player@1.3.0</code> to install or upgrade to the version used in this demo.</p>
+          <p>This example puts a working film on a plain web page. You’ll need a text editor and Node.js 22.12 or later, which includes the npm command. If your site already uses Vite, start in that project and run <code>npm install @supr-design/flux-player@1.3.0</code> to install the published package. The studio also demonstrates newer features from source.</p>
           <ol class="guide-steps">
             <li><strong>Create a project.</strong> Open a terminal and run these commands, one line at a time. Vite serves your files so you can preview changes in a browser.
               <pre class="code-block">mkdir flux-demo
@@ -320,7 +327,7 @@ const player = createPlayer('#player', {
           <h3 id="docs-icons">Change the play button and other icons</h3>
           <p>Custom icons have been available since Flux v1.2.0. To preview the feature here, open <strong>Player lab → Theme → Play and pause icons → Outline</strong>, then play and pause the film.</p>
           <ol class="guide-steps">
-            <li><strong>Install the demo version if needed.</strong> In your app’s terminal, run <code>npm install @supr-design/flux-player@1.3.0</code> and restart Vite. Keep your existing imports in <code>main.js</code>.</li>
+            <li><strong>Install the published version if needed.</strong> In your app’s terminal, run <code>npm install @supr-design/flux-player@1.3.0</code> and restart Vite. Keep your existing imports in <code>main.js</code>.</li>
             <li><strong>Add two pictures.</strong> Create <code>public/icons/</code> in your app and put <code>play.svg</code> and <code>pause.svg</code> there. You can start with the studio’s <a href="./icons/outline-play.svg" download="play.svg">play icon</a> and <a href="./icons/outline-pause.svg" download="pause.svg">pause icon</a>. Vite serves files inside <code>public</code> at the site address, so the URL begins with <code>./icons/</code>.</li>
             <li><strong>Tell Flux which pictures to use.</strong> Add <code>ui</code> alongside <code>source</code> and <code>theme</code> in your existing configuration. Here is the full call to replace in <code>main.js</code>; keep your imports above it.
               <pre class="code-block">const player = createPlayer('#player', {
@@ -507,10 +514,33 @@ npm install ./vendor/flux/v1.3.0/*.tgz</pre>
         </article>
 
         <article class="doc-card full">
+          <h3 id="docs-streaming">Streaming and recovery</h3>
+          <p>These features require the <a href="#docs-source">source build</a>. The published v1.3.0 package predates them. To try them here, play HLS streaming, point to MPEG-DASH for a moment, then select it. Open Analytics to watch the new stream fill its buffer.</p>
+          <p>In your own project, replace these example URLs with your videos. Add a button with the ID <code>next</code>. Use the same player instance for both channels.</p>
+          <pre class="code-block">const player = createPlayer('#player', {
+  source: { src: '/media/current.m3u8', muted: true },
+  performance: { seekPrefetch: true }
+});
+
+const next = {
+  src: '/media/next.mpd',
+  fallbackSrcs: ['https://backup.example.com/next.mpd']
+};
+const button = document.querySelector('#next');
+button.onfocus = button.onmouseenter = () => player.prepareChannel(next);
+button.onclick = () => player.switchChannel(next).catch(console.error);</pre>
+          <p>Use a backup HTTPS URL for the same clear stream and timeline. Enable CORS on both hosts. If the browser reports an outage, Flux waits for reconnection after a failed request. Playback can still stop if the buffer runs out.</p>
+          <p><strong>Buffered ahead</strong> shows the continuous media available from the current position. The target is the amount the engine aims to keep. If a slow download threatens to empty the DASH buffer, automatic quality can stay low until a healthy refill. Choosing a quality yourself takes priority. An upgrade request is a suggestion. Check Decoded picture below the player to see what actually reached the screen.</p>
+          <p>Seek prefetch is off by default. The studio enables it for compatible clear HLS video. Hover over an unbuffered position for a quarter second to let Flux request up to 1 MiB when enough video is buffered. This can use extra data.</p>
+        </article>
+        <article class="doc-card full">
           <h3 id="docs-methods">Player methods</h3>
           <p>Call these methods on the instance returned by <code>createPlayer(target, config)</code>. The target is a CSS selector or a mounted HTML element. Create one instance per target.</p>
           <h4>Playback and lifecycle</h4>
           <dl class="method-list">
+            <div><dt><code>prepareChannel(source)</code></dt><dd>Prepare one HLS master or static DASH manifest for up to five seconds while the current video plays. Source build only.</dd></div>
+            <div><dt><code>switchChannel(source)</code></dt><dd>Load and play a new source, with or without preparation. Handle blocked playback by offering a Play button. Source build only.</dd></div>
+            <div><dt><code>previewSeek(seconds)</code></dt><dd>Suggest a future position without moving playback. Requires seek prefetch in the source build. Call seek to confirm.</dd></div>
             <div><dt><code>load(source) → Promise&lt;void&gt;</code></dt><dd>Replace the current stream. Pass a source object such as { src: movieUrl }; await the promise before starting the new film.</dd></div>
             <div><dt><code>play() → Promise&lt;void&gt;</code></dt><dd>Start or resume playback. Call from a user action and handle rejection if the browser blocks playback.</dd></div>
             <div><dt><code>pause()</code></dt><dd>Pause the current source.</dd></div>

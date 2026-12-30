@@ -46,6 +46,12 @@ const quality = document.querySelector<HTMLSelectElement>('#qualityChoice')!;
 const audio = document.querySelector<HTMLSelectElement>('#audioChoice')!;
 const captions = document.querySelector<HTMLSelectElement>('#captionChoice')!;
 let active = 'hls';
+const adaptive = (id: string) => id === 'hls' || id === 'dash';
+const reserveMeter = document.querySelector<HTMLMeterElement>('#reserveMeter')!;
+const reserveValue = document.querySelector<HTMLOutputElement>('#reserveValue')!;
+const reserveTarget = document.querySelector<HTMLElement>('#reserveTarget')!;
+const recoveryCount = document.querySelector<HTMLElement>('#recoveryCount')!;
+let upgrades = 0;
 
 for (const [id, example] of Object.entries(examples)) {
   presetSelect.add(new Option(example.label, id));
@@ -59,6 +65,23 @@ for (const [id, example] of Object.entries(examples)) {
   const detail = document.createElement('small');
   detail.textContent = example.detail;
   button.append(title, detail);
+  if (adaptive(id)) {
+    let timer: ReturnType<typeof setTimeout>;
+    const cancel = () => clearTimeout(timer);
+    const prepare = () => {
+      cancel();
+      timer = setTimeout(() => {
+        if (active !== id && adaptive(active) && !player.getState().paused) {
+          void player.prepareChannel(example.source).catch(() => pushEvent('warn', 'Channel preparation unavailable'));
+        }
+      }, 200);
+    };
+    button.addEventListener('mouseenter', prepare);
+    button.addEventListener('focus', prepare);
+    button.addEventListener('mouseleave', cancel);
+    button.addEventListener('blur', cancel);
+    button.addEventListener('click', cancel);
+  }
   button.addEventListener('click', () => applyPreset(id));
   buttons.append(button);
 }
@@ -254,6 +277,7 @@ const player = createPlayer('#player', {
   theme: 'dark',
   performance: {
     startupMode: 'fast-first-frame',
+    seekPrefetch: true,
     firstSegmentPrefetch: true
   },
   abr: {
@@ -281,6 +305,18 @@ const updateStatus = () => {
   choices(audio, state.availableAudioTracks.map(t => [t.id, t.label]), state.availableAudioTracks.find(t => t.selected)?.id ?? state.selectedAudioTrack);
   choices(captions, state.availableSubtitles.length ? [['off', 'Off'], ...state.availableSubtitles.map(t => [t.id, t.label] as [string, string])] : [], state.selectedSubtitle ?? 'off');
   const video = document.querySelector<HTMLVideoElement>('.flux-player-video');
+  let ahead = 0;
+  if (video) {
+    for (let i = 0; i < video.buffered.length; i++) {
+      if (video.buffered.start(i) <= video.currentTime && video.buffered.end(i) > video.currentTime) {
+        ahead = video.buffered.end(i) - video.currentTime;
+        break;
+      }
+    }
+  }
+  reserveMeter.max = Math.max(48, Math.ceil(ahead));
+  reserveMeter.value = ahead;
+  reserveValue.value = video?.readyState ? ahead.toFixed(1) + ' s' : 'Waiting for media';
   const picture = document.querySelector<HTMLOutputElement>('#picture')!;
   picture.value = video?.videoHeight ? video.videoWidth + ' × ' + video.videoHeight : 'Waiting for frames';
   if (state.source?.src === examples[active]?.source.src && examples[active]?.source.drm && video?.mediaKeys && !video.paused && video.currentTime > 0) signal.value = 'MediaKeys attached · Encrypted film playing';
@@ -306,7 +342,13 @@ const updateStatus = () => {
 let latestLoad = 0;
 async function loadSource(source: PlayerSource, id: string) {
   const revision = ++latestLoad;
+  const switchPlaying = adaptive(active) && adaptive(id) && active !== id && !player.getState().paused;
   active = id;
+  upgrades = 0;
+  recoveryCount.textContent = '0 upgrades requested';
+  reserveTarget.textContent = 'No target yet';
+  reserveValue.value = 'Waiting for media';
+  reserveMeter.value = 0;
   presetSelect.value = id;
   sourceInput.value = source.src;
   vttInput.value = source.thumbnailVtt || '';
@@ -339,8 +381,9 @@ async function loadSource(source: PlayerSource, id: string) {
       }
     }
     if (revision !== latestLoad) return;
-    await player.load(source);
-    if (revision === latestLoad) signal.value = 'Ready to play';
+    if (switchPlaying) await player.switchChannel(source);
+    else await player.load(source);
+    if (revision === latestLoad) signal.value = switchPlaying && !player.getState().paused ? 'Playing ' + example.label : 'Ready to play';
   } catch (error) {
     if (revision === latestLoad) signal.value = 'Playback unavailable · ' + String(error);
   } finally {
@@ -357,9 +400,28 @@ for (const [event, message] of Object.entries({ 'ad:started': 'Advertisement pla
   player.on(event, () => { signal.value = message; pushEvent('info', message); });
 }
 
+player.on('telemetry', ({ name, data }) => {
+  if ((name === 'buffer_prediction' || name === 'inflight_risk') && Number.isFinite(data?.target)) {
+    reserveTarget.textContent = 'Target ' + data.target + ' s';
+  }
+  if (name === 'abr_reserve_cap') pushEvent('warn', 'Protecting playback at ' + data.kbps + ' kbps');
+  if (name === 'abr_reserve_restored') pushEvent('info', 'Temporary bitrate limit removed');
+  if (name === 'abr_recovery') {
+    upgrades++;
+    recoveryCount.textContent = upgrades + (upgrades === 1 ? ' upgrade requested' : ' upgrades requested');
+  }
+});
+
+// Collapse bursts of track and progress updates into one DOM pass per frame.
+let refreshPending = false;
 player.on('state:change', () => {
-  updateStatus();
-  renderQoe();
+  if (refreshPending) return;
+  refreshPending = true;
+  requestAnimationFrame(() => {
+    refreshPending = false;
+    updateStatus();
+    if (!document.getElementById('pane-analytics')!.hidden) renderQoe();
+  });
 });
 
 player.on('error', (error) => {
@@ -481,6 +543,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 const toolTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('.tool-tabs [role="tab"]'));
 function selectTool(selected: HTMLButtonElement) {
+  if (selected.id === 'tool-analytics') renderQoe();
   for (const tab of toolTabs) {
     const active = tab === selected;
     tab.setAttribute('aria-selected', String(active));
