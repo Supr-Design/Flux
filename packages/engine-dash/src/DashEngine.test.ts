@@ -3,10 +3,11 @@ import { expect, test, vi } from 'vitest';
 import { DashEngine } from './DashEngine';
 
 const sdk = vi.hoisted(() => {
-  const listeners = new Map<string, Set<() => void>>();
-  const fire = (event: string) => listeners.get(event)?.forEach(handler => handler());
+  const listeners = new Map<string, Set<(event?: unknown) => void>>();
+  const fire = (event: string, payload?: unknown) => listeners.get(event)?.forEach(handler => handler(payload));
   return {
     fire,
+    attachSource: vi.fn(),
     getRepresentationsByType: vi.fn(() => [] as Array<{ id: string; bandwidth: number }>),
     getSettings: () => ({ streaming: { abr: { autoSwitchBitrate: { video: true } } } }),
     setProtectionData: vi.fn(),
@@ -52,5 +53,24 @@ test('reuses the DASH ladder and invalidates it on manifest, period and title ch
   expect(sdk.getRepresentationsByType).toHaveBeenCalledTimes(3);
   await engine.load({src:'second.mpd'});
   expect(sdk.getRepresentationsByType).toHaveBeenCalledTimes(4);
+  await engine.destroy();
+});
+
+test('handles each failed request once and retains position on the selected mirror', async () => {
+  vi.clearAllMocks();
+  const engine = new DashEngine();
+  const video = document.createElement('video');
+  engine.attach(video);
+  sdk.initialize.mockImplementationOnce(() => {
+    sdk.fire('error', { error: { code: 25, message: 'film.mpd is not available' } });
+    sdk.fire('error', { error: { code: 11, message: 'Failed loading manifest' } });
+    sdk.fire('ready');
+  });
+  await engine.load({ src: 'film.mpd', fallbackSrcs: ['https://b.test/movie.mpd'] });
+  expect(sdk.attachSource).toHaveBeenCalledTimes(1);
+  video.currentTime = 23;
+  sdk.fire('error', { error: { code: 27, message: 'a.mp4 is not available' } });
+  await Promise.resolve();
+  expect(sdk.attachSource).toHaveBeenLastCalledWith('https://b.test/movie.mpd', 23);
   await engine.destroy();
 });

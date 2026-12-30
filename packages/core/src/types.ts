@@ -1,6 +1,8 @@
 export type SourceType = 'auto' | 'mp4' | 'webm' | 'hls' | 'dash';
 
 export interface PlayerSource {
+  /** Equivalent clear streams on alternate HTTPS origins, in retry order. */
+  fallbackSrcs?: string[];
   /** DASH EME license endpoints. Supply short-lived client credentials at runtime. */
   drm?: Partial<Record<'com.widevine.alpha' | 'com.microsoft.playready', {
     serverURL: string;

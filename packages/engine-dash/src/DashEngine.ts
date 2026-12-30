@@ -1,3 +1,4 @@
+import { NetworkRecovery } from '@flux/core';
 import { startupRange } from './startupRange';
 import type { BufferPolicy, EarlyDash, IEngine, PlayerSource, EngineEvents } from '@flux/core';
 
@@ -10,6 +11,7 @@ export class DashEngine implements IEngine {
   private dashjs: any | null = null;
   private loadVersion = 0;
   private cancelPendingLoad?: () => void;
+  private recovery = new NetworkRecovery();
   private lastSource: PlayerSource | null = null;
   private retryCount = 0;
   private readonly maxRetries = 2;
@@ -158,6 +160,7 @@ export class DashEngine implements IEngine {
     if (!this.video) throw new Error("Video element not attached");
     this.video.poster = source.poster || '';
     const version = ++this.loadVersion;
+    this.recovery.reset(source);
     this.lastSource = source;
     this.lastRebufferDowngradeAt = 0;
     this.bufferPolicy?.finish();
@@ -330,12 +333,13 @@ export class DashEngine implements IEngine {
       const onFatalLoadError = (e: any) => {
         const code = e?.error?.code || 'UNKNOWN';
         const message = String(e?.error?.message || 'Dash error');
-        const lower = message.toLowerCase();
-        const isManifestOrSegment = lower.includes('manifest') || lower.includes('segment') || lower.includes('download');
+        if (this.duplicateManifestError(e)) return;
+        const isManifestOrSegment = this.isDownloadFailure(e);
 
+        if (isManifestOrSegment && this.recoverNetwork(e)) return;
         if (isManifestOrSegment && this.retryCount < this.maxRetries && this.lastSource) {
           this.retryCount += 1;
-          this.player?.attachSource?.(this.lastSource.src);
+          this.reload();
           this.emit('error', {
             error: {
               code: `DASH_${String(code)}_RETRY`,
@@ -424,16 +428,57 @@ export class DashEngine implements IEngine {
     const errorEvent = (this.dashjs.MediaPlayer.events as Record<string, string | undefined>).ERROR;
     if (errorEvent) {
       this.player.on(errorEvent, (e: any) => {
-        this.handleDashRuntimeError(e);
+        if (!this.cancelPendingLoad) this.handleDashRuntimeError(e);
       });
     }
+  }
+
+  // dash.js emits the HTTP error followed by a second, status-less manifest
+  // loader failure in the same call stack. Keep the first error and its HTTP status.
+  private manifestError = false;
+  private duplicateManifestError(event: any) {
+    const code = event?.error?.code;
+    if (code === 25) {
+      this.manifestError = true;
+      queueMicrotask(() => { this.manifestError = false; });
+    }
+    return code === 11 && this.manifestError;
+  }
+
+  private isDownloadFailure(event: any) {
+    const { code, message, data } = event?.error ?? {};
+    const status = data?.response?.status ?? data?.request?.responsecode;
+    if (status === 401 || status === 403) return false;
+    // Manifest, SIDX, content and initialization requests only.
+    if (typeof code === 'number') return [11, 25, 26, 27, 28].includes(code);
+    return /manifest|download|segment/i.test([code, message].join(' '));
+  }
+
+  private reload(mirror?: string) {
+    if (!this.lastSource || !this.player) return;
+    if (mirror) this.lastSource = { ...this.lastSource, src: mirror };
+    const position = this.video?.currentTime;
+    const version = this.loadVersion;
+    // Finish the failing loader’s callbacks before replacing the stream.
+    queueMicrotask(() => {
+      if (version !== this.loadVersion || !this.player || !this.lastSource) return;
+      this.recovery.beforeReattach(this.video);
+      this.player.attachSource(this.lastSource.src, position && !this.player.isDynamic?.() ? position : undefined);
+    });
+  }
+
+  private recoverNetwork(event: any) {
+    const data = event?.error?.data;
+    const status = data?.response?.status ?? data?.request?.responsecode;
+    return this.recovery.recover(status, mirror => this.reload(mirror));
   }
 
   private handleDashRuntimeError(e: any) {
     const errorCode = String(e?.error?.code || '').toLowerCase();
     const errorMessage = String(e?.error?.message || '').toLowerCase();
     const isBufferStalled = errorCode.includes('buffer_stalled') || errorCode.includes('bufferstalled') || errorMessage.includes('buffer stalled');
-    const isNetworkOrSegment = errorCode.includes('manifest') || errorCode.includes('download') || errorMessage.includes('segment') || errorMessage.includes('manifest');
+    if (this.duplicateManifestError(e)) return;
+    const isNetworkOrSegment = this.isDownloadFailure(e);
     const isDecode = errorCode.includes('media') || errorMessage.includes('decode');
 
     if (isBufferStalled) {
@@ -450,9 +495,10 @@ export class DashEngine implements IEngine {
       return;
     }
 
+    if (isNetworkOrSegment && this.recoverNetwork(e)) return;
     if (isNetworkOrSegment && this.retryCount < this.maxRetries && this.lastSource) {
       this.retryCount += 1;
-      (this.player as any).attachSource?.(this.lastSource.src);
+      this.reload();
       this.emit('error', {
         error: {
           code: 'DASH_NETWORK_RETRY',
@@ -663,10 +709,12 @@ export class DashEngine implements IEngine {
   }
 
   pause(): void {
+    this.recovery.cancelPlayback();
     this.video?.pause();
   }
 
   async destroy(): Promise<void> {
+    this.recovery.reset();
     ++this.loadVersion;
     this.bufferPolicy?.finish();
     this.cancelPendingLoad?.();

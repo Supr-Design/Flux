@@ -160,6 +160,7 @@ export class CorePlayerController implements PlayerPublicCore {
     });
     const eventSource = { ...source };
     delete eventSource.drm;
+    delete eventSource.fallbackSrcs;
     this.bus.emit('source_loading', eventSource);
 
     const type = requestedType;
@@ -388,3 +389,5 @@ export class CorePlayerController implements PlayerPublicCore {
     return this.bus.on(event, cb);
   }
 }
+
+export { NetworkRecovery } from './networkRecovery';

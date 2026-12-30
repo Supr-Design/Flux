@@ -1,0 +1,63 @@
+import type { PlayerSource } from './types';
+
+/** Per-load recovery. Never derive a backup by copying a signed path or query. */
+export class NetworkRecovery {
+  private mirrors: string[] = [];
+  private resume?: () => void;
+
+  private pendingVideo?: HTMLVideoElement;
+  private onReady = () => {
+    const video = this.pendingVideo;
+    this.cancelPlayback();
+    if (video?.paused && !video.ended) void video.play().catch(() => {
+      // Autoplay policy may require another user gesture.
+    });
+  };
+
+  /** Reattaching MediaSource can pause an actively playing element. */
+  beforeReattach(video?: HTMLVideoElement | null) {
+    if (!video || video.paused || video.ended || this.pendingVideo) return;
+    this.pendingVideo = video;
+    video.addEventListener('canplay', this.onReady, { once: true });
+  }
+
+  cancelPlayback() {
+    this.pendingVideo?.removeEventListener('canplay', this.onReady);
+    this.pendingVideo = undefined;
+  }
+
+  reset(source?: PlayerSource) {
+    this.cancelPlayback();
+    if (this.resume) window.removeEventListener('online', this.resume);
+    this.resume = undefined;
+    this.mirrors = [];
+    if (!source?.fallbackSrcs || source.drm) return;
+    const seen = new Set([source.src]);
+    for (const src of source.fallbackSrcs) {
+      try {
+        const url = new URL(src);
+        if (url.protocol !== 'https:' || url.username || url.password || seen.has(url.href)) continue;
+        seen.add(url.href);
+        this.mirrors.push(url.href);
+      } catch { /* Ignore invalid backup URLs. */ }
+    }
+  }
+
+  recover(status: number | undefined, retry: (mirror?: string) => void) {
+    if (status && status < 500 && ![404, 408, 429].includes(status)) return false;
+    if (typeof window !== 'undefined' && navigator.onLine === false) {
+      if (!this.resume) {
+        this.resume = () => {
+          this.resume = undefined;
+          retry();
+        };
+        window.addEventListener('online', this.resume, { once: true });
+      }
+      return true;
+    }
+    const next = this.mirrors.shift();
+    if (!next) return false;
+    retry(next);
+    return true;
+  }
+}

@@ -1,3 +1,4 @@
+import { NetworkRecovery } from '@flux/core';
 import type { Fragment } from 'hls.js';
 import { replacementRange, ReplacementBudget } from './qualityReplacement';
 import { earlyInit } from './earlyInit';
@@ -24,6 +25,7 @@ export class HlsEngine implements IEngine {
   private chunkMetadata?: typeof import('hls.js').ChunkMetadata;
   private loadVersion = 0;
   private cancelPendingLoad?: () => void;
+  private recovery = new NetworkRecovery();
   private lastSource: PlayerSource | null = null;
   private networkRetryCount = 0;
   private mediaRetryCount = 0;
@@ -191,6 +193,7 @@ export class HlsEngine implements IEngine {
     if (!this.video) throw new Error("Video element not attached");
     this.video.poster = source.poster || '';
     const version = ++this.loadVersion;
+    this.recovery.reset(source);
     this.lastSource = source;
     this.lastRebufferDowngradeAt = 0;
     this.bufferPolicy?.finish();
@@ -529,6 +532,21 @@ export class HlsEngine implements IEngine {
           const detail = String(data.details || '').toLowerCase();
           const isManifestOrSegment = /^(manifest|level|frag|audioTrack|subtitleTrack)load(error|timeout)$/i.test(detail);
 
+          if (data.type === HlsCtor.ErrorTypes.NETWORK_ERROR && isManifestOrSegment &&
+              this.recovery.recover(data.response?.code, mirror => {
+                if (!this.hls || !this.lastSource || version !== this.loadVersion) return;
+                const pos = this.video?.currentTime || -1;
+                if (mirror) {
+                  this.lastSource = { ...this.lastSource, src: mirror };
+                  bufferedVideo.clear();
+                  preload?.clear();
+                  this.hls.config.startPosition = this.hls.latestLevelDetails?.live ? -1 : pos;
+                }
+                if (mirror || detail.includes('manifest')) {
+                  this.recovery.beforeReattach(this.video);
+                  this.hls.loadSource(this.lastSource.src);
+                } else this.hls.startLoad(pos);
+              })) return;
           if (data.type === HlsCtor.ErrorTypes.NETWORK_ERROR && isManifestOrSegment && ![401, 403].includes(data.response?.code) && this.networkRetryCount < this.maxNetworkRetries) {
             this.networkRetryCount += 1;
             if (detail.includes('manifest') && this.lastSource) {
@@ -650,10 +668,12 @@ export class HlsEngine implements IEngine {
   }
 
   pause(): void {
+    this.recovery.cancelPlayback();
     this.video?.pause();
   }
 
   async destroy(): Promise<void> {
+    this.recovery.reset();
     ++this.loadVersion;
     this.bufferPolicy?.finish();
     this.cancelPendingLoad?.();
