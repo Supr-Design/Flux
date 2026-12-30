@@ -20,6 +20,19 @@ export class HlsEngine implements IEngine {
   public readonly isNative = false;
   
   private video: HTMLVideoElement | null = null;
+  private hint?: (level: number, time: number) => void;
+  previewSeek(time: number) {
+    const video = this.video;
+    const network = (navigator as any).connection;
+    if (!video || !this.hint || !this.hls || video.seeking || document.hidden || network?.saveData ||
+        ['slow-2g', '2g', '3g'].includes(network?.effectiveType) || this.bufferPolicy?.underPressure ||
+        !(time >= 0 && time < video.duration) || (this.getBufferedAheadSeconds() ?? 0) < 10 * video.playbackRate) return;
+    for (let i = 0; i < video.buffered.length; i++) {
+      if (video.buffered.start(i) <= time && time < video.buffered.end(i)) return;
+    }
+    this.hint(this.hls.currentLevel, time);
+  }
+
   private hls: any | null = null;
   private HlsCtor: any | null = null;
   private chunkMetadata?: typeof import('hls.js').ChunkMetadata;
@@ -255,9 +268,16 @@ export class HlsEngine implements IEngine {
           ? this.hls?.audioTracks[this.hls.audioTrack]?.details
           : this.hls?.levels[level]?.details,
           (ctx, bytes) => {
-            if (version === this.loadVersion) init.receive(this.hls, ctx, bytes);
+            if (version !== this.loadVersion || !this.hls) return;
+            // Small, clear fMP4 needs demuxing only. Avoid worker setup on bounded ladders.
+            if (ctx.frag.type === 'main' && this.hls.levels.length &&
+                this.hls.levels.every((l: any) => l.height > 0 && l.height <= 720 && l.bitrate <= 3000000)) {
+              this.hls.config.enableWorker = false;
+            }
+            init.receive(this.hls, ctx, bytes);
           }, parallel)
         : undefined;
+      this.hint = preload?.preview;
       const master = this.masterFor?.(source);
       this.hls = new HlsCtor({
         ...(master ? { pLoader: manifestLoader(HlsCtor.DefaultConfig.loader, source.src, master) } : {}),
@@ -673,6 +693,7 @@ export class HlsEngine implements IEngine {
   }
 
   async destroy(): Promise<void> {
+    this.hint = undefined;
     this.recovery.reset();
     ++this.loadVersion;
     this.bufferPolicy?.finish();

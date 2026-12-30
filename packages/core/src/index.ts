@@ -28,6 +28,7 @@ export interface PlayerPublicCore {
   play(): Promise<void>;
   pause(): void;
   destroy(): Promise<void>;
+  previewSeek?(time: number): void;
   seek(time: number): void;
   setVolume(volume: number): void;
   setMuted(muted: boolean): void;
@@ -76,6 +77,7 @@ export class CorePlayerController implements PlayerPublicCore {
     startupMode: 'balanced',
     startupStrategy: 'balanced',
     startupBufferSeconds: 1.2,
+    seekPrefetch: false,
     firstSegmentPrefetch: true,
     manifestFastPath: false
   };
@@ -103,6 +105,7 @@ export class CorePlayerController implements PlayerPublicCore {
       startupMode: config?.startupMode ?? 'balanced',
       startupStrategy: config?.startupStrategy ?? 'balanced',
       startupBufferSeconds: config?.startupBufferSeconds ?? 1.2,
+      seekPrefetch: config?.seekPrefetch ?? false,
       firstSegmentPrefetch: config?.firstSegmentPrefetch ?? true,
       manifestFastPath: config?.manifestFastPath ?? false
     };
@@ -343,6 +346,8 @@ export class CorePlayerController implements PlayerPublicCore {
     }
     this.bus.clear();
   }
+
+  previewSeek(time: number) { if (this.performance.seekPrefetch) this.currentEngine?.previewSeek?.(time); }
 
   seek(time: number): void {
     this.pendingSeekTime = time;

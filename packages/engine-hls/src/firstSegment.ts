@@ -1,3 +1,4 @@
+import { matchesContentRange } from '@flux/core';
 import type { FragmentLoaderContext, LoaderCallbacks, LoaderConfiguration, HlsConfig } from 'hls.js';
 
 type Context = FragmentLoaderContext;
@@ -29,11 +30,66 @@ function sliceRange(data: Success, ctx: Context): Success {
 /** Overlap the first clear fMP4 request per track with EXT-X-MAP. Use the engine's own
  * loader and exact range semantics, even when the CDN disables caching. */
 export function firstSegmentLoader(Base: any, details: (level: number, track: string) => any,
-  onMap?: (ctx: Context, data: Uint8Array) => void, parallel = true): { FirstLoader: new (config: HlsConfig) => any; clear: () => void } {
+  onMap?: (ctx: Context, data: Uint8Array) => void, parallel = true): { FirstLoader: new (config: HlsConfig) => any; clear: () => void; preview: (level: number, time: number) => void } {
   const attempted = new Set<string>();
   const requests = new Map<string, Pending>();
 
+  let canPredict = false;
+  let hint: Pending | undefined;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  let nextHint = 0;
+  function dropHint() {
+    clearTimeout(expiry);
+    hint?.loader.destroy();
+    hint = undefined;
+  }
+
+  function preview(level: number, time: number) {
+    if (!parallel || !canPredict || hint || performance.now() < nextHint || requests.has('main')) return;
+    const playlist = details(level, 'main');
+    if (!playlist || playlist.live) return;
+    const frag = playlist.fragments?.find((f: Context['frag']) => f.start <= time && f.end > time);
+    if (!frag?.initSegment || frag.initSegment.encrypted || frag.encrypted || frag.gap || !frag.url) return;
+    const rangeStart = frag.byteRangeStartOffset;
+    const rangeEnd = frag.byteRangeEndOffset;
+    if (!(rangeStart >= 0 && rangeEnd > rangeStart && rangeEnd - rangeStart <= 1024 * 1024)) return;
+    const context: Context = { frag, url: frag.url, headers: {}, part: null, responseType: 'arraybuffer', rangeStart, rangeEnd };
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const start = performance.now();
+    // Inspect headers before reading. A server ignoring Range could send the whole movie.
+    const download = async (): Promise<Success | null> => {
+      const response = await fetch(context.url, {
+        headers: { Range: `bytes=${rangeStart}-${rangeEnd - 1}` }, signal: controller.signal
+      });
+      if (response.status !== 206 || !response.body ||
+          !matchesContentRange(response.headers.get('Content-Range'), rangeStart, rangeEnd - 1)) {
+        abort();
+        return null;
+      }
+      const reader = response.body.getReader();
+      const bytes = new Uint8Array(rangeEnd - rangeStart);
+      let offset = 0;
+      let first = 0;
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        if (!offset) first = performance.now();
+        bytes.set(chunk.value, offset);
+        offset += chunk.value.length;
+      }
+      if (offset !== bytes.length) return null;
+      const stats = { loaded: offset, total: offset, loading: { start, first, end: performance.now() } };
+      return [{ code: 206, data: bytes.buffer, url: response.url }, stats as Success[1], context, response];
+    };
+    const timer = setTimeout(abort, 4000);
+    const result = download().catch(() => { abort(); return null; }).finally(() => clearTimeout(timer));
+    hint = { context, loader: { abort, destroy: abort }, result };
+    nextHint = performance.now() + 5000;
+    expiry = setTimeout(dropHint, 4000);
+  }
+
   function clear() {
+    dropHint();
+    canPredict = false;
     for (const request of requests.values()) request.loader?.destroy();
     requests.clear();
   }
@@ -79,7 +135,7 @@ export function firstSegmentLoader(Base: any, details: (level: number, track: st
       });
       const range = response.headers.get('Content-Range');
       if (response.status !== 206 || !response.body ||
-          (range && !range.startsWith(`bytes 0-${end - 1}/`))) throw new Error('Invalid range');
+          (range && !matchesContentRange(range, 0, end - 1))) throw new Error('Invalid range');
       const reader = response.body.getReader();
       const bytes = new Uint8Array(end);
       let offset = 0;
@@ -95,7 +151,7 @@ export function firstSegmentLoader(Base: any, details: (level: number, track: st
         const previous = offset;
         offset += value.length;
         if (previous < init.rangeEnd! && offset >= init.rangeEnd!) {
-          if (range && offset < end && !control.signal.aborted) {
+          if (range && !control.signal.aborted) {
             onMap?.(init, bytes.slice(0, init.rangeEnd));
           }
           completeMap(sliceRange(snapshot(), init));
@@ -122,6 +178,9 @@ export function firstSegmentLoader(Base: any, details: (level: number, track: st
 
     load(ctx: Context, cfg: LoaderConfiguration, cb: Callbacks) {
       const track = ctx.frag.type;
+      if (track === 'main' && !ctx.part) {
+        canPredict = !this.settings.xhrSetup && !this.settings.fetchSetup && typeof fetch !== 'undefined';
+      }
       if ((track !== 'main' && track !== 'audio') || ctx.part) return super.load(ctx, cfg, cb);
       if (ctx.frag.sn === 'initSegment') {
         const media = !attempted.has(track) && firstMedia(ctx);
@@ -144,7 +203,7 @@ export function firstSegmentLoader(Base: any, details: (level: number, track: st
           if (this.cancelled || !data) return null;
           const [response, , , network] = data;
           const range = network?.getResponseHeader?.('Content-Range');
-          if (range && !range.startsWith(`bytes 0-${end - 1}/`)) return null;
+          if (range && !matchesContentRange(range, 0, end - 1)) return null;
           if (response.code !== 206 || !(response.data instanceof ArrayBuffer)
               || response.data.byteLength !== end) return null;
           // Retain only the matching media range, never the intervening index.
@@ -156,7 +215,12 @@ export function firstSegmentLoader(Base: any, details: (level: number, track: st
         return this.consume({ ...combined, result }, ctx, cfg, cb);
       }
       attempted.add(track);
-      const pending = requests.get(track);
+      const predicted = hint && hint.context.frag === ctx.frag;
+      const pending = predicted ? hint : requests.get(track);
+      if (predicted) {
+        clearTimeout(expiry);
+        hint = undefined;
+      }
       requests.delete(track);
       const match = pending?.context;
       if (!pending || !match || match.frag !== ctx.frag || match.url !== ctx.url ||
@@ -202,5 +266,5 @@ export function firstSegmentLoader(Base: any, details: (level: number, track: st
       super.destroy();
     }
   }
-  return { FirstLoader, clear };
+  return { FirstLoader, clear, preview };
 }

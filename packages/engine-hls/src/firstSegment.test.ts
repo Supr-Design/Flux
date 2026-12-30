@@ -98,3 +98,33 @@ test('avoids competing parallel downloads on slow connections and large known ra
   expect(fixture(false, false, false, 'movie.mp4', true, 2 ** 21).load).toHaveBeenCalledTimes(1);
   expect(fixture(false, false, true, 'movie.mp4', false).load.mock.calls[0][0].rangeEnd).toBe(400);
 });
+
+test.each([206, 200])('uses a predicted range only on an exact partial response (%i)', async status => {
+  const load = vi.fn();
+  class Base {
+    stats = {};
+    load(...args: unknown[]) { load(...args); }
+    destroy() {}
+  }
+  const frag = { type: 'main', sn: 9, url: 'a.mp4', start: 36, end: 40, initSegment: {},
+    byteRangeStartOffset: 100, byteRangeEndOffset: 104 };
+  const ctx = { frag, url: frag.url, rangeStart: 100, rangeEnd: 104 };
+  const service = firstSegmentLoader(Base, () => ({ live: false, fragments: [frag] }));
+  const next = () => new service.FirstLoader({} as HlsConfig);
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new Uint8Array(4), {
+    status, headers: { 'Content-Range': 'bytes 100-103/300' }
+  }));
+  try {
+    next().load({ ...ctx, frag: { ...frag, sn: 1 } }, {}, {});
+    service.preview(0, 37);
+    service.preview(0, 38);
+    expect(request).toHaveBeenCalledOnce();
+    const onSuccess = vi.fn();
+    next().load(ctx, {}, { onSuccess });
+    await vi.waitFor(() => expect(onSuccess.mock.calls.length + load.mock.calls.length).toBe(2));
+    expect(onSuccess).toHaveBeenCalledTimes(status === 206 ? 1 : 0);
+  } finally {
+    service.clear();
+    request.mockRestore();
+  }
+});

@@ -70,6 +70,8 @@ export interface PerformanceConfig {
   manifestFastPath?: boolean;
   /** Overlap HLS fMP4 initialization and first media ranges on clear VOD. On by default. */
   firstSegmentPrefetch?: boolean;
+  /** Allow one predicted HLS range on timeline dwell. Off by default. */
+  seekPrefetch?: boolean;
 }
 
 export interface AbrConfig {
@@ -203,6 +205,7 @@ export interface PlayerInstance {
   play(): Promise<void>;
   pause(): void;
   destroy(): Promise<void>;
+  previewSeek?(time: number): void;
   seek(time: number): void;
   setVolume(volume: number): void;
   setMuted(muted: boolean): void;
@@ -259,6 +262,7 @@ export interface IEngine {
   play(): Promise<void>;
   pause(): void;
   destroy(): Promise<void>;
+  previewSeek?(time: number): void;
   seek(time: number): void;
   setVolume(volume: number): void;
   setMuted(muted: boolean): void;

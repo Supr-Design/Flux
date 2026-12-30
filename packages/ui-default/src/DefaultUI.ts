@@ -15,6 +15,7 @@ interface ThumbnailCue {
 
 export class DefaultUI {
   private player: PlayerPublicCore;
+  private seekHint?: ReturnType<typeof setTimeout>;
   private container: HTMLElement;
   private videoEl: HTMLVideoElement;
   private wrapper!: HTMLElement;
@@ -438,6 +439,11 @@ export class DefaultUI {
     });
 
     this.listen(this.timeline, 'mousemove', (e: Event) => {
+      clearTimeout(this.seekHint);
+      this.seekHint = setTimeout(() => {
+        const hover = this.getTimelineHoverData((e as MouseEvent).clientX);
+        if (hover && !this.isDragging) this.player.previewSeek?.(hover.targetTime);
+      }, 250);
       this.renderTimelineThumbnail(e as MouseEvent);
     });
 
@@ -446,6 +452,7 @@ export class DefaultUI {
     });
 
     this.listen(this.timeline, 'mouseleave', () => {
+      clearTimeout(this.seekHint);
       this.hideTimelineThumbnail();
     });
 
@@ -1258,6 +1265,7 @@ export class DefaultUI {
   }
 
   destroy() {
+    clearTimeout(this.seekHint);
     this.renderedIcons.clear();
     this.thumbnailFetchAbort?.abort();
     this.cleans.forEach(c => c());
