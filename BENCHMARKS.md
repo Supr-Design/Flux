@@ -79,6 +79,8 @@ When an on-demand DASH SegmentBase file stores its initialization data and segme
 
 HLS and DASH VOD estimate the next transfer time from recent video downloads. The player compares that estimate with contiguous buffered time adjusted for playback rate. It can request a lower automatic rendition when the buffer is at risk. The target grows under pressure and returns to normal after three healthy samples. Low, medium and high rebuffer safety use 10, 16 and 36 second targets and can grow to 20, 32 and 48 seconds. Actual buffered time depends on the engine, memory, stream and network. Larger targets may transfer more data. Look for `buffer_prediction` in the Flux session trace or raw lab results.
 
+On adaptive VOD, the medium profile can raise its ordinary target to 32 seconds. DASH keeps the same target at all qualities. After a slowdown, a single recovery request can skip one intermediate level when three healthy transfers support the higher rate and the buffer covers at least 28 seconds and six segment durations. HLS may replace a contiguous lower-quality range when downloads catch up. At normal speed it protects at least 16 seconds when transfers are three times faster than playback and 20 seconds otherwise. Replacements are limited to 16 seconds at a time and an estimated 4 MiB per 20-second window. Measure the extra traffic alongside image quality. Browsers reporting 2 GB of memory or less get a smaller forward byte budget and shorter back buffers.
+
 During a video segment download, Flux compares estimated time remaining with playable seconds ahead. A silent download can also trigger an `inflight_risk` event. The player increases the buffer target and can lower automatic quality. The streaming engine decides whether to abandon the request. Manual quality stays selected. An empty buffer can still stall if the network cannot sustain the lowest rendition.
 
 HLS startup fetches the master playlist while loading the streaming library. In `fast-first-frame` mode, simple playlists can hint the lowest variant and its preferred audio from the playlist origin. Compatible combined requests deliver initialization bytes as soon as they arrive. Inspect `metadataMs`, `loadedDataMs` and `metadataToFrameMs` in the raw data to separate startup stages. A fresh context can share an already running browser process. Use separate browser launches to measure first playback after a restart.
@@ -121,3 +123,31 @@ To isolate Flux prefetch behavior, set `BENCH_PREFETCH_AB=1`. Each round compare
 | ignore | Server ignores media range headers |
 
 The split, ts and template cases use local FFmpeg to remux the original tracks. The redirect case checks URL handling only. It uses no CDN signing service. Keep all results separate by variant. A short rotation is a smoke test. Measure at least 100 starts per player before interpreting a p95 change.
+
+## Paired adaptive playback across ten network patterns
+
+Build the benchmark dashboard from the baseline and candidate source trees into separate directories using the same dependencies. For each build, run the following from its repository root, using a different absolute output path.
+
+```sh
+FLUX_PAGES=1 node_modules/.bin/vite build apps/benchmark-dashboard \
+  --config apps/benchmark-dashboard/vite.config.ts --outDir "$PWD/dist/recheck/baseline"
+```
+
+Run this from the candidate tree, adjusting the paths if needed. The test requires Chromium and FFmpeg.
+
+```sh
+export BENCH_BASELINE="$PWD/dist/recheck/baseline"
+export BENCH_CANDIDATE="$PWD/dist/recheck/candidate"
+for order in 0 1; do
+  for format in hls dash; do
+    for batch in 0 1; do
+      BENCH_REVERSE=$order BENCH_BATCH=$batch BENCH_SCENARIO=$format-vod \
+        node scripts/benchmark-resilience.mjs || exit 1
+    done
+  done
+done
+```
+
+Batch 0 runs patterns 0–4. Batch 1 runs 5–9. Pattern 0 is the original trace. The remaining nine preserve the original seeded variations in phase times (up to four seconds in either direction) and throughput (up to 25% in either direction). Each 180-second batch runs five pairs in isolated Chromium contexts on a shared host. The second pass reverses launch order. Both builds receive the same network changes relative to their first playing event, with their own media clocks. Actual scheduling can vary.
+
+The output files in `benchmarks/results` include each pattern, build (`baseline` or `benchmarks` for the candidate), samples, requested and applied network changes, and received media body bytes. Report all attempts. Compare time at 480p alongside playback clock loss, stalls and bytes. A low stall count alone can hide a frozen clock. These sessions share CPU, so run separate first-visit and preloaded startup benchmarks after the adaptive tests finish.

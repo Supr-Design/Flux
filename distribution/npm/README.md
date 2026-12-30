@@ -28,6 +28,26 @@ const player = createPlayer('#player', {
 
 Click Play to start. Call `await player.destroy()` when removing the player. TypeScript declarations are included. For script-tag integration, serve `flux-player.umd.js` and `styles.css` from the package and call `window.Flux.createPlayer()`.
 
+## Playback only
+
+If you already have your own controls, use the smaller ESM entry. It mounts a video element and loads the streaming engine on demand. It leaves out the default interface, keyboard shortcuts, theme, analytics adapter and developer overlay. Keep the regular entry if you need those features.
+
+```html
+<div id="player"></div>
+<button id="play">Play</button>
+```
+
+```js
+import { createPlayer } from '@supr-design/flux-player/playback';
+
+const player = createPlayer('#player', {
+  source: { src: '/films/sintel/master.m3u8' }
+});
+document.querySelector('#play').addEventListener('click', () => player.play());
+```
+
+Replace the URL with your stream. Provide your own accessible controls, and call `await player.destroy()` when the page removes the player. Both entries expose `getStartupMetrics()` and `getSessionTrace()`.
+
 ## Custom icons
 
 Pass image URLs under `ui.icons` when creating a player. To change the artwork
@@ -46,7 +66,30 @@ performance: {
 }
 ```
 
-First-segment prefetch is off by default. Test it on your CDN and compare startup time, quality and stalls in the [performance lab](https://supr-design.github.io/Flux/benchmarks/). For HLS and DASH on demand, `abr: { rebufferSafetyBias: 'high' }` keeps a larger buffer and can use more data.
+First-segment prefetch is on by default for eligible clear streams. Test it on your CDN and compare startup time, quality and stalls in the [performance lab](https://supr-design.github.io/Flux/benchmarks/). For HLS and DASH on demand, `abr: { rebufferSafetyBias: 'high' }` keeps a larger buffer and can use more data.
+
+## Switching channels and preparing a seek
+
+Use `prepareChannel` when someone highlights a channel and `switchChannel` when they select it. Replace these example URLs with your own. Keep using `load` if you want to load without starting playback.
+
+```js
+const player = createPlayer('#player', {
+  source: { src: '/movies/current.m3u8', muted: true },
+  performance: { seekPrefetch: true }
+});
+
+const next = {
+  src: '/movies/next.mpd',
+  fallbackSrcs: ['https://backup.example.com/movies/next.mpd']
+};
+
+document.querySelector('#next').onmouseenter = () => player.prepareChannel(next);
+document.querySelector('#next').onclick = () => player.switchChannel(next);
+```
+
+- Preparation keeps the current video playing. Flux can reuse one HLS master playlist or static DASH manifest for five seconds. It skips preparation on hidden pages, data saver and reported 3G or slower connections. Switching works without preparation. Browser autoplay rules still apply.
+- For clear HLS or DASH, list equivalent HTTPS streams in `fallbackSrcs`. Supply the full URL for each backup, including any required signature. Match the format, content and timeline and enable CORS. Flux tries the mirrors in order after eligible network failures. If the browser reports an outage, Flux can wait for the online event before retrying. A long outage can exhaust the buffer.
+- `seekPrefetch` is off by default. After a quarter-second hover on the built-in timeline, Flux can request one unbuffered clear HLS fMP4 byte range of up to 1 MiB. It requires a healthy buffer, first-segment prefetch and a compatible VOD playlist. Extra requests can cost data. For your own timeline call `player.previewSeek?.(seconds)` after the pointer settles. Call `player.seek(seconds)` only when the viewer selects that position.
 
 ## Licensing
 

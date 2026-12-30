@@ -150,7 +150,54 @@ const player = createPlayer('#player-container', {
 
 `player.play()` starts as soon as the browser has playable data. To hold playback until a cushion is buffered, set `performance.startupStrategy` to `'safe'` or `'balanced'`, or set `performance.startupBufferSeconds`. An explicit duration takes precedence. Zero starts immediately. Positive values are adjusted for network conditions and capped at 1.5 seconds of media. An explicit strategy still applies with `startupMode: 'fast-first-frame'`. Built-in play controls and source autoplay request playback directly so a browser can act on a user gesture.
 
+## Switching channels and preparing a seek
+
+Use `prepareChannel` when someone highlights a channel and `switchChannel` when they select it. Replace these example URLs with your own. Keep using `load` if you want to load without starting playback.
+
+```js
+const player = createPlayer('#player', {
+  source: { src: '/movies/current.m3u8', muted: true },
+  performance: { seekPrefetch: true }
+});
+
+const next = {
+  src: '/movies/next.mpd',
+  fallbackSrcs: ['https://backup.example.com/movies/next.mpd']
+};
+
+document.querySelector('#next').onmouseenter = () => player.prepareChannel(next);
+document.querySelector('#next').onclick = () => player.switchChannel(next);
+```
+
+- Preparation keeps the current video playing. Flux can reuse one HLS master playlist or static DASH manifest for five seconds. It skips preparation on hidden pages, data saver and reported 3G or slower connections. Switching works without preparation. Browser autoplay rules still apply.
+- For clear HLS or DASH, list equivalent HTTPS streams in `fallbackSrcs`. Supply the full URL for each backup, including any required signature. Match the format, content and timeline and enable CORS. Flux tries the mirrors in order after eligible network failures. If the browser reports an outage, Flux can wait for the online event before retrying. A long outage can exhaust the buffer.
+- `seekPrefetch` is off by default. After a quarter-second hover on the built-in timeline, Flux can request one unbuffered clear HLS fMP4 byte range of up to 1 MiB. It requires a healthy buffer, first-segment prefetch and a compatible VOD playlist. Extra requests can cost data. For your own timeline call `player.previewSeek?.(seconds)` after the pointer settles. Call `player.seek(seconds)` only when the viewer selects that position.
+
+## Playback only
+
+This entry is available in the local npm build. The published 1.3.0 package predates it.
+
+If you already have your own controls, use the smaller ESM entry. It mounts a video element and loads the streaming engine on demand. It leaves out the default interface, keyboard shortcuts, theme, analytics adapter and developer overlay. Keep the regular entry if you need those features.
+
+```html
+<div id="player"></div>
+<button id="play">Play</button>
+```
+
+```js
+import { createPlayer } from '@supr-design/flux-player/playback';
+
+const player = createPlayer('#player', {
+  source: { src: '/films/sintel/master.m3u8' }
+});
+document.querySelector('#play').addEventListener('click', () => player.play());
+```
+
+Replace the URL with your stream. Provide your own accessible controls, and call `await player.destroy()` when the page removes the player. Both entries expose `getStartupMetrics()` and `getSessionTrace()`.
+
 ## Startup Metrics API
+
+The session trace includes `video_metadata_ready`, `video_data_ready` and, where the browser supports frame callbacks, `frame_presented`. The last event includes frame dimensions and the browser's `processingDuration` in milliseconds as `decodeMs` when available. A missing value means the browser supplied no measurement. This is a frame processing estimate, not a measurement of all decoder initialization work.
 
 ```ts
 const startup = player.getStartupMetrics?.();
@@ -295,7 +342,9 @@ The `firstSegmentPrefetch` setting defaults to `true`. For clear HLS VOD, Flux c
 
 Configured DRM and data-saver mode disable these optimizations. To compare behavior on your CDN, try `performance: { firstSegmentPrefetch: false }`. Compare startup time, downloaded bytes, and stalled seconds on the same source and connection.
 
-For adaptive video on demand, the default medium safety setting can grow its forward buffer target from 16 to 32 seconds after playback starts. That gives the player more time to ride out network drops and can use more data if viewers leave early. Data-saver mode skips this increase. Set `abr.rebufferSafetyBias` to `'low'` for a smaller target or `'high'` for a larger one.
+For adaptive video on demand, the default medium safety setting can grow its forward buffer target from 16 to 32 seconds after playback starts. That gives the player more time to ride out network drops and can use more data if viewers leave early. Data-saver mode skips this increase. Flux also estimates forward video size from recent segment size and advertised bitrate. The time target uses a 32 MiB budget, reduced to 12 MiB on constrained connections, with room for two segments and an upper limit of 48 seconds. These are estimates and the browser may retain more data.
+
+After a slowdown, DASH can receive one quality suggestion and HLS up to two, spaced at least three healthy video downloads apart. HLS leaves the engine's pending downgrades alone. It can refill a contiguous stretch of lower quality video after the safety cushion, limited to 16 seconds and an estimated 4 MiB per 20-second window. Within a window, only a further upgrade can use the remaining budget. Set `abr.rebufferSafetyBias` to `'low'` for a smaller target or `'high'` for a larger one.
 
 HLS and DASH on-demand playback adjust the forward buffer using recent download speed and playback rate. A higher safety bias can use more data. High safety targets 36 seconds ahead and can grow to 48 seconds under pressure. Flux also watches active video requests for a slowdown before the buffer empties. To inspect decisions, run `player.getSessionTrace().filter(e => ['inflight_risk', 'buffer_prediction'].includes(e.event))` in your app. See the [performance lab guide](BENCHMARKS.md) for startup checks and the three-minute changing-network test.
 
