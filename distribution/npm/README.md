@@ -68,6 +68,10 @@ performance: {
 
 First-segment prefetch is on by default for eligible clear streams. Test it on your CDN and compare startup time, quality and stalls in the [performance lab](https://supr-design.github.io/Flux/benchmarks/). For HLS and DASH on demand, `abr: { rebufferSafetyBias: 'high' }` keeps a larger buffer and can use more data.
 
+## Reading playback performance
+
+Check `player.getSessionTrace()` for `buffer_prediction` and `abr_recovery`. A target is the desired buffer length, and an upgrade request is a suggested quality change. Neither measures the resolution on screen. Read the video element’s `videoHeight` for that. HLS accounts for scheduled upgrades when budgeting replacement downloads.
+
 ## Switching channels and preparing a seek
 
 Use `prepareChannel` when someone highlights a channel and `switchChannel` when they select it. Replace these example URLs with your own. Keep using `load` if you want to load without starting playback.

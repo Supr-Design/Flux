@@ -152,6 +152,8 @@ const player = createPlayer('#player-container', {
 
 ## Switching channels and preparing a seek
 
+These APIs and the playback-only entry require the source build. They are unavailable in npm v1.3.0. Run `npm ci` and `npm run dev` in this checkout to try them. Start HLS streaming in the studio, then focus MPEG-DASH for a moment before selecting it. Analytics shows the continuous buffer in seconds, the requested target and the number of recovery requests. The decoded picture readout shows the result.
+
 Use `prepareChannel` when someone highlights a channel and `switchChannel` when they select it. Replace these example URLs with your own. Keep using `load` if you want to load without starting playback.
 
 ```js
@@ -344,7 +346,7 @@ Configured DRM and data-saver mode disable these optimizations. To compare behav
 
 For adaptive video on demand, the default medium safety setting can grow its forward buffer target from 16 to 32 seconds after playback starts. That gives the player more time to ride out network drops and can use more data if viewers leave early. Data-saver mode skips this increase. Flux also estimates forward video size from recent segment size and advertised bitrate. The time target uses a 32 MiB budget, reduced to 12 MiB on constrained connections, with room for two segments and an upper limit of 48 seconds. These are estimates and the browser may retain more data.
 
-After a slowdown, DASH can receive one quality suggestion and HLS up to two, spaced at least three healthy video downloads apart. HLS leaves the engine's pending downgrades alone. It can refill a contiguous stretch of lower quality video after the safety cushion, limited to 16 seconds and an estimated 4 MiB per 20-second window. Within a window, only a further upgrade can use the remaining budget. Set `abr.rebufferSafetyBias` to `'low'` for a smaller target or `'high'` for a larger one.
+After a slowdown, DASH can receive one quality suggestion and HLS up to two, spaced at least three healthy video downloads apart. HLS leaves the engine's pending downgrades alone. It counts a pending automatic upgrade against the replacement budget so it can avoid refilling the same interval again at that quality. Each refill stays beyond the safety cushion, limited to 16 seconds and an estimated 4 MiB per 20-second window. If a slow request threatens to exhaust the reserve, DASH can temporarily hold automatic playback at the lowest quality. A healthy refill releases the limit. Manual quality choices take priority. DASH can also switch earlier on a well-supported recovery with a deep reserve. A change in the requested quality can precede a visible improvement by several segments. Set `abr.rebufferSafetyBias` to `'low'` for a smaller target or `'high'` for a larger one.
 
 HLS and DASH on-demand playback adjust the forward buffer using recent download speed and playback rate. A higher safety bias can use more data. High safety targets 36 seconds ahead and can grow to 48 seconds under pressure. Flux also watches active video requests for a slowdown before the buffer empties. To inspect decisions, run `player.getSessionTrace().filter(e => ['inflight_risk', 'buffer_prediction'].includes(e.event))` in your app. See the [performance lab guide](BENCHMARKS.md) for startup checks and the three-minute changing-network test.
 
