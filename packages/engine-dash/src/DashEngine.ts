@@ -46,6 +46,7 @@ export class DashEngine implements IEngine {
 
   private bufferPolicy?: BufferPolicy;
   private ladder?: any[];
+  private previousCeiling?: number;
   private startup?: ReturnType<typeof startupRange>;
 
   constructor(private readonly takeEarly?: (source: PlayerSource) => EarlyDash | undefined) {}
@@ -112,6 +113,10 @@ export class DashEngine implements IEngine {
           const risk = this.bufferPolicy?.check(this.video);
           if (risk) {
             this.setBufferTarget(risk.target);
+            // React before the current transfer consumes the last segment of
+            // safety. Changing the ceiling cannot shrink an already issued request.
+            const left = risk.remaining === null ? risk.deadline : risk.deadline - risk.remaining;
+            if (risk.deadline < 12 || (risk.deadline < 24 && left < 4)) this.protectReserve();
             this.emit('telemetry', { name: 'inflight_risk', at: Date.now(), data: risk });
             this.rebufferAwareDowngrade();
           }
@@ -160,6 +165,7 @@ export class DashEngine implements IEngine {
     if (!this.video) throw new Error("Video element not attached");
     this.video.poster = source.poster || '';
     const version = ++this.loadVersion;
+    this.previousCeiling = undefined;
     this.recovery.reset(source);
     this.lastSource = source;
     this.lastRebufferDowngradeAt = 0;
@@ -217,12 +223,13 @@ export class DashEngine implements IEngine {
           ...(manifestFastPath ? { defaultTimeout: 100 } : {})
         },
         abr: {
-          ...(manifestFastPath ? { rules: { abandonRequestsRule: {
+          // Let dash.js abandon a slow segment before it consumes the reserve.
+          rules: { abandonRequestsRule: {
             active: true, parameters: {
               abandonDurationMultiplier: 1.25, minSegmentDownloadTimeThresholdInMs: 500,
               minThroughputSamplesThreshold: 4
             }
-          } } } : {}),
+          } },
           autoSwitchBitrate: {
             video: true
           },
@@ -270,11 +277,19 @@ export class DashEngine implements IEngine {
         elapsedMs: Number(end) - Number(request.startDate),
         bitrate: request.representation?.bandwidth ?? player.getCurrentRepresentationForType('video')?.bandwidth
       });
+      if (decision?.risk && decision.deadline < 12 && !video.paused) this.protectReserve();
+      if (decision && this.previousCeiling !== undefined && !decision.risk && video.playbackRate > 0) {
+        // A short buffer target or faster playback may never provide 12 wall-clock seconds.
+        const refill = Math.min(12, 0.75 * decision.target / video.playbackRate);
+        if (decision.deadline >= refill && decision.seconds * video.playbackRate * 1.5 < request.duration) {
+          this.releaseReserve();
+        }
+      }
       if (decision?.changed) this.setBufferTarget(decision.target);
       if (decision?.changed || decision?.risk) {
         this.emit('telemetry', { name: 'buffer_prediction', at: Date.now(), data: decision });
       }
-      if (decision?.recoveryBudget && !video.paused && player.getSettings().streaming?.abr?.autoSwitchBitrate?.video) {
+      if (decision?.recoveryBudget && this.previousCeiling === undefined && !video.paused && player.getSettings().streaming?.abr?.autoSwitchBitrate?.video) {
         const current = this.currentQualityIndex();
         const ladder = this.getQualityLadder();
         const next = ladder[current + 1];
@@ -287,8 +302,22 @@ export class DashEngine implements IEngine {
             higher?.bitrate > next.bitrate && higher.bitrate <= decision.recoveryBudget &&
             !(navigator as any).connection?.saveData && this.runtimeConfig.abr.upgradeAggression !== 'low';
           const to = current + (skip ? 2 : 1);
-          player.setRepresentationForTypeByIndex('video', to, false);
-          this.emit('telemetry', { name: 'abr_recovery', at: Date.now(), data: { from: current, to } });
+          const replace = !manifestFastPath && !video.seeking && !video.ended &&
+            decision.deadline >= Math.max(28, request.duration * 6) &&
+            decision.recoveryBudget >= ladder[to].bitrate * 1.15 &&
+            !(navigator as any).connection?.saveData && this.runtimeConfig.abr.upgradeAggression !== 'low';
+          // dash.js consults fastSwitchEnabled synchronously while handling
+          // the quality change. Never leave it enabled for later ABR decisions.
+          const fastSwitch = (enabled: boolean) => player.updateSettings({
+            streaming: { buffer: { fastSwitchEnabled: enabled } }
+          });
+          if (replace) fastSwitch(true);
+          try {
+            player.setRepresentationForTypeByIndex('video', to, false);
+          } finally {
+            if (replace) fastSwitch(false);
+          }
+          this.emit('telemetry', { name: 'abr_recovery', at: Date.now(), data: { from: current, to, replace } });
         }
       }
       if (decision?.downgrade && !video.paused && Date.now() - this.lastRebufferDowngradeAt >= 4000) {
@@ -394,6 +423,32 @@ export class DashEngine implements IEngine {
     });
   }
 
+  // A single downgrade can be undone by the next ABR decision before
+  // the reserve is rebuilt. Keep automatic selection within the lowest
+  // bitrate until a healthy transfer confirms the buffer has recovered.
+  private protectReserve() {
+    if (this.previousCeiling !== undefined || !this.player) return;
+    const abr = this.player.getSettings().streaming?.abr;
+    if (!abr?.autoSwitchBitrate?.video) return;
+    const ladder = this.getQualityLadder();
+    if (ladder.length < 2) return;
+    const limit = Math.ceil(ladder[0].bitrate / 1000);
+    const previous = abr.maxBitrate?.video ?? -1;
+    if (!Number.isFinite(limit) || limit <= 0 || (previous >= 0 && previous <= limit)) return;
+    this.previousCeiling = previous;
+    this.player.updateSettings({ streaming: { abr: { maxBitrate: { video: limit } } } });
+    this.emit('telemetry', { name: 'abr_reserve_cap', at: Date.now(), data: { kbps: limit } });
+  }
+
+  private releaseReserve() {
+    if (this.previousCeiling === undefined) return;
+    const previous = this.previousCeiling;
+    this.previousCeiling = undefined;
+    this.player?.updateSettings({ streaming: { abr: { maxBitrate: { video: previous } } } });
+    this.ladder = undefined;
+    this.emit('telemetry', { name: 'abr_reserve_restored', at: Date.now() });
+  }
+
   private setBufferTarget(target: number) {
     // Keep the full reserve at every quality. A smaller BOLA target traded
     // seconds of playback for sharper frames on abrupt throughput drops.
@@ -407,7 +462,10 @@ export class DashEngine implements IEngine {
 
     for (const key of ['MANIFEST_LOADED', 'STREAM_UPDATED', 'PERIOD_SWITCH_STARTED', 'PERIOD_SWITCH_COMPLETED']) {
       const event = this.dashjs.MediaPlayer.events[key];
-      if (event) this.player.on(event, () => { this.ladder = undefined; });
+      if (event) this.player.on(event, () => {
+        if (key === 'PERIOD_SWITCH_STARTED') this.releaseReserve();
+        this.ladder = undefined;
+      });
     }
 
     const candidateEventKeys = [
@@ -462,6 +520,7 @@ export class DashEngine implements IEngine {
     // Finish the failing loader’s callbacks before replacing the stream.
     queueMicrotask(() => {
       if (version !== this.loadVersion || !this.player || !this.lastSource) return;
+      this.releaseReserve();
       this.recovery.beforeReattach(this.video);
       this.player.attachSource(this.lastSource.src, position && !this.player.isDynamic?.() ? position : undefined);
     });
@@ -689,7 +748,7 @@ export class DashEngine implements IEngine {
 
     const safetyBias = this.runtimeConfig.abr.rebufferSafetyBias;
     const step = safetyBias === 'high' ? 2 : 1;
-    const next = Math.max(0, currentQuality - step);
+    const next = this.previousCeiling === undefined ? Math.max(0, currentQuality - step) : 0;
     try {
       this.player.setRepresentationForTypeByIndex('video', next);
       this.lastRebufferDowngradeAt = now;
@@ -714,6 +773,7 @@ export class DashEngine implements IEngine {
   }
 
   async destroy(): Promise<void> {
+    this.previousCeiling = undefined;
     this.recovery.reset();
     ++this.loadVersion;
     this.bufferPolicy?.finish();
@@ -736,6 +796,7 @@ export class DashEngine implements IEngine {
   }
 
   seek(time: number): void {
+    this.releaseReserve();
     this.bufferPolicy?.finish();
     if (this.video) this.video.currentTime = time;
   }
@@ -754,6 +815,7 @@ export class DashEngine implements IEngine {
 
   setQuality(level: string | number | "auto"): void {
     if (this.player) {
+      this.releaseReserve();
       if (level === 'auto') {
         this.player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: true } } } });
         this.emit('qualitychange', { level: 'auto' });

@@ -8,6 +8,9 @@ const sdk = vi.hoisted(() => {
   return {
     fire,
     attachSource: vi.fn(),
+    isDynamic: () => false,
+    getCurrentRepresentationForType: () => ({ id: 'a' }),
+    setRepresentationForTypeByIndex: vi.fn(),
     getRepresentationsByType: vi.fn(() => [] as Array<{ id: string; bandwidth: number }>),
     getSettings: () => ({ streaming: { abr: { autoSwitchBitrate: { video: true } } } }),
     setProtectionData: vi.fn(),
@@ -23,7 +26,7 @@ const sdk = vi.hoisted(() => {
 });
 vi.mock('dashjs', () => ({
   MediaPlayer: Object.assign(() => ({ create: () => sdk }), {
-    events: { MANIFEST_LOADED: 'manifest', CAN_PLAY: 'canPlay', PERIOD_SWITCH_COMPLETED: 'period', STREAM_INITIALIZED: 'ready', PLAYBACK_METADATA_LOADED: 'metadata', ERROR: 'error' }
+    events: { FRAGMENT_LOADING_COMPLETED: 'segment', MANIFEST_LOADED: 'manifest', CAN_PLAY: 'canPlay', PERIOD_SWITCH_COMPLETED: 'period', STREAM_INITIALIZED: 'ready', PLAYBACK_METADATA_LOADED: 'metadata', ERROR: 'error' }
   })
 }));
 
@@ -72,5 +75,50 @@ test('handles each failed request once and retains position on the selected mirr
   sdk.fire('error', { error: { code: 27, message: 'a.mp4 is not available' } });
   await Promise.resolve();
   expect(sdk.attachSource).toHaveBeenLastCalledWith('https://b.test/movie.mpd', 23);
+  await engine.destroy();
+});
+
+test.each([10, 32])('limits DASH fast replacement to a guarded recovery with %i seconds available', async deadline => {
+  const engine = new DashEngine();
+  const video = document.createElement('video');
+  Object.defineProperty(video, 'paused', { value: false });
+  engine.attach(video);
+  sdk.getRepresentationsByType.mockReturnValue([{ id: 'a', bandwidth: 300000 }, { id: 'b', bandwidth: 700000 }]);
+  engine.setRuntimeConfig({ bufferPolicy: {
+    finish: vi.fn(), enableAdaptiveReserve: vi.fn(), observeVideo: () => ({ deadline, recoveryBudget: 1200000 })
+  } as any });
+  await engine.load({ src: 'film.mpd' });
+  vi.clearAllMocks();
+  sdk.fire('segment', { request: { mediaType: 'video', type: 'MediaSegment', duration: 4,
+    startDate: 1, endDate: 501, representation: { id: 'a', bandwidth: 300000 } } });
+  expect(sdk.setRepresentationForTypeByIndex).toHaveBeenCalledWith('video', 1, false);
+  const calls = sdk.updateSettings.mock.calls.map(([settings]) => settings.streaming.buffer.fastSwitchEnabled);
+  expect(calls).toEqual(deadline === 32 ? [true, false] : []);
+  await engine.destroy();
+});
+
+test.each(['manual', 'refill', 'seek', 'short buffer', 'double speed'])('restores the DASH ceiling on %s', async action => {
+  const engine = new DashEngine();
+  const video = document.createElement('video');
+  Object.defineProperty(video, 'paused', { value: false });
+  engine.attach(video);
+  if (action === 'double speed') video.playbackRate = 2;
+  sdk.getRepresentationsByType.mockReturnValue([{ id: 'a', bandwidth: 300001 }, { id: 'b', bandwidth: 700000 }]);
+  engine.setRuntimeConfig({ bufferPolicy: {
+    finish: vi.fn(), enableAdaptiveReserve: vi.fn(),
+    check: () => ({ deadline: 6, remaining: 9, target: 48 }),
+    observeVideo: () => ({ deadline: action === 'refill' ? 15 : 8, seconds: 1, risk: false,
+      target: action === 'short buffer' ? 10 : 16 })
+  } as any });
+  await engine.load({ src: 'film.mpd' });
+  vi.clearAllMocks();
+  video.dispatchEvent(new Event('timeupdate'));
+  video.dispatchEvent(new Event('timeupdate'));
+  if (action === 'manual') engine.setQuality(1);
+  else if (action === 'seek') engine.seek(1);
+  else sdk.fire('segment', { request: { mediaType: 'video', type: 'MediaSegment', duration: 4,
+    startDate: 1, endDate: 501, representation: { id: 'a', bandwidth: 300001 } } });
+  const limits = sdk.updateSettings.mock.calls.flatMap(([settings]) => settings.streaming.abr?.maxBitrate?.video ?? []);
+  expect(limits).toEqual([301, -1]);
   await engine.destroy();
 });
