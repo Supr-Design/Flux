@@ -54,3 +54,17 @@ test('returns nothing for live or failed manifests and can skip ranges', async (
   expect(await early.manifest).toBeTruthy();
   expect(early.ranges.size).toBe(0);
 });
+
+test.each(['bytes 0-1075/1', 'bytes 0-1075/1075', 'bytes 0-1075/6010extra', 'bytes 0-1075/'])(
+  'discard invalid setup range %s before consuming the body', async header => {
+    const body = vi.fn();
+    vi.stubGlobal('fetch', async (url: string) => url === base
+      ? { ok: true, url, text: async () => film }
+      : { status: 206, headers: new Headers({ 'Content-Range': header }), arrayBuffer: body });
+    const early = readDash(base, 800000, true);
+    await early.manifest;
+    expect(await early.ranges.get(video.url)!.data).toBeNull();
+    expect(body).not.toHaveBeenCalled();
+    early.abort();
+  }
+);

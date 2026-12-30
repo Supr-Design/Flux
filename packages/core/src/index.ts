@@ -1,3 +1,4 @@
+export { matchesContentRange } from './contentRange';
 import { BufferPolicy } from './BufferPolicy';
 export type { BufferPolicy };
 export * from './types';

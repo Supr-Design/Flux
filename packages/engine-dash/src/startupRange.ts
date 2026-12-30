@@ -1,3 +1,4 @@
+import { matchesContentRange } from '@flux/core';
 import type { EarlyDash } from '@flux/core';
 
 /** Fields used from dash.js request and response interceptors. */
@@ -26,12 +27,6 @@ function parseRange(value: unknown): [number, number] | null {
 function contentRange(headers: MediaResponse['headers']) {
   if (headers instanceof Headers) return headers.get('Content-Range');
   return Object.entries(headers ?? {}).find(([key]) => key.toLowerCase() === 'content-range')?.[1];
-}
-
-function matches(value: string | null | undefined, start: number, end: number) {
-  const m = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(value?.trim() ?? '');
-  return m && Number(m[1]) === start && Number(m[2]) === end &&
-    (m[3] === '*' || Number(m[3]) > end);
 }
 
 function discard<T extends MediaResponse>(response: T): T {
@@ -133,7 +128,7 @@ export function startupRange(early?: EarlyDash, merge = true) {
     const { url, range, initEnd, start, end } = merged;
     if (!active) return discard(response);
     // Never split an unverifiable partial response, even if its length looks right.
-    if (response.status === 206 && matches(contentRange(response.headers), 0, end) && response.data instanceof ArrayBuffer && response.data.byteLength === end + 1) {
+    if (response.status === 206 && matchesContentRange(contentRange(response.headers), 0, end) && response.data instanceof ArrayBuffer && response.data.byteLength === end + 1) {
       initData.set(`${url} 0-${initEnd}`, response.data.slice(0, initEnd + 1));
       response.data = response.data.slice(start);
       return response;
@@ -153,7 +148,7 @@ export function startupRange(early?: EarlyDash, merge = true) {
         credentials: credentials === 'include' || credentials === 'omit' ? credentials : 'same-origin'
       });
       const actual = retry.headers.get('Content-Range');
-      if (retry.status === 206 && actual && !matches(actual, start, end)) {
+      if (retry.status === 206 && actual && !matchesContentRange(actual, start, end)) {
         controller.abort();
         return discard(response);
       }

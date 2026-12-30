@@ -1,3 +1,4 @@
+import { matchesContentRange } from '@flux/core';
 import type { EarlyDash } from '@flux/core';
 
 const MAX_GAP = 4096;
@@ -68,8 +69,7 @@ export function readDash(src: string, videoBitrate: number, prefetch: boolean): 
     signal.addEventListener('abort', abort, { once: true });
     try {
       const response = await fetch(url, { headers: { Range: `bytes=0-${end}` }, signal: stop.signal });
-      const actual = /^bytes 0-(\d+)\//i.exec(response.headers.get('Content-Range') ?? '');
-      if (response.status !== 206 || Number(actual?.[1]) !== end) {
+      if (response.status !== 206 || !matchesContentRange(response.headers.get('Content-Range'), 0, end)) {
         abort();
         return null;
       }
