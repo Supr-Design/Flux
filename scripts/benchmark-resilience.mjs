@@ -12,11 +12,27 @@ const dir = await mkdtemp(join(tmpdir(), 'flux-resilience-'));
 const films = join(dir, 'films/sintel');
 const results = resolve('benchmarks/results');
 const stamp = Date.now();
-const phases = [
+const basePhases = [
   // start (seconds), download (decimal kbit/s), RTT (ms)
   [0, 3500, 60], [6, 360, 180], [36, 1800, 100], [58, 150, 300],
   [88, 3200, 60], [115, 420, 200], [145, 2500, 70]
 ];
+// Preserve the ten original bandwidth traces, including fractional phase times.
+function networkPattern(n) {
+  if (n === 0) return basePhases;
+  let x = n * 7919 + 13;
+  const rnd = () => ((x = (x * 48271) % 2147483647) / 2147483647) * 2 - 1;
+  return basePhases.map(([at, k, rtt], i) =>
+    [i ? at + rnd() * 4 : 0, Math.round(k * (1 + rnd() * 0.25)), rtt]);
+}
+
+const baseline = process.env.BENCH_BASELINE;
+const batch = Number(process.env.BENCH_BATCH ?? 0);
+const reverse = process.env.BENCH_REVERSE === '1';
+if (baseline && (![0, 1].includes(batch) || !['hls-vod', 'dash-vod'].includes(process.env.BENCH_SCENARIO))) {
+  throw Error('Select hls-vod or dash-vod and batch 0 or 1');
+}
+
 const duration = 180000;
 const selected = process.env.BENCH_PLAYERS?.split(',');
 const scenarios = {
@@ -26,14 +42,15 @@ const scenarios = {
 let server;
 let browser;
 
-async function run(player, scenario) {
+async function run(player, scenario, pattern = 0, variant = 'benchmarks') {
+  const phases = networkPattern(pattern);
   const page = await browser.newPage();
   const timers = [];
   const changes = [];
   try {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Network.enable');
-    await page.goto(server.resolvedUrls.local[0] + 'benchmarks/');
+    await page.goto(server.resolvedUrls.local[0] + variant + '/');
     await page.waitForFunction(() => !!window.__fluxBenchmark);
     if (player === 'native' && !await page.evaluate(() =>
       !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'))) return;
@@ -44,6 +61,14 @@ async function run(player, scenario) {
       changes.push({ at, kbps, latency, applied: Date.now() });
       console.log(scenario, player, at, kbps);
     };
+    let mediaBytes = 0;
+    const mediaIds = new Set();
+    cdp.on('Network.responseReceived', ({ requestId, response }) => {
+      if (/\.(mp4|m4s)(\?|$)/.test(response.url)) mediaIds.add(requestId);
+    });
+    cdp.on('Network.dataReceived', ({ requestId, dataLength }) => {
+      if (mediaIds.has(requestId)) mediaBytes += dataLength;
+    });
     await apply(phases[0]);
     let networkError;
     await page.exposeFunction('beginProfile', () => {
@@ -93,7 +118,7 @@ async function run(player, scenario) {
       peakBufferSeconds: Math.max(...row.samples.map(s => s.ahead))
     };
     console.log(scenario, player, playback);
-    return { ...row, changes, progress: playback };
+    return { ...row, variant, pattern, reverse, mediaBytes, changes, progress: playback };
   } finally {
     timers.forEach(clearTimeout);
     await page.context().close();
@@ -103,7 +128,8 @@ async function run(player, scenario) {
 try {
   await mkdir(films, { recursive: true });
   await mkdir(results, { recursive: true });
-  await cp(resolve('apps/demo/dist/benchmarks'), join(dir, 'benchmarks'), { recursive: true });
+  if (baseline) await cp(resolve(baseline), join(dir, 'baseline'), {recursive:true});
+  await cp(resolve(process.env.BENCH_CANDIDATE || 'apps/demo/dist/benchmarks'), join(dir, 'benchmarks'), { recursive: true });
   // Remux the repository's CC BY Sintel tracks without re-encoding.
   execFileSync('ffmpeg', ['-loglevel', 'error',
     ...['v240', 'v360', 'v480', 'Stereo'].flatMap(track => ['-stream_loop', '3', '-i', join(media, track + '.mp4')]),
@@ -115,6 +141,11 @@ try {
   browser = await chromium.launch();
   const jobs = Object.entries(scenarios).flatMap(([format, players]) => {
     if (process.env.BENCH_SCENARIO && process.env.BENCH_SCENARIO !== format) return [];
+    if (baseline) {
+      const variants = reverse ? ['benchmarks', 'baseline'] : ['baseline', 'benchmarks'];
+      return Array.from({length:5}, (_,i) => batch * 5 + i)
+        .flatMap(pattern => variants.map(variant => run('flux',format,pattern,variant)));
+    }
     return players.filter(p => !selected || selected.includes(p)).map(player => run(player, format));
   });
   if (!jobs.length) throw new Error('No matching scenarios or players');
