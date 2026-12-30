@@ -47,7 +47,7 @@ export class BufferPolicy {
     if (!stalled && (remaining === null || remaining * this.margin < deadline)) return;
     this.protecting = true;
     this.finish(); // At most one warning per download. The engine owns cancellation.
-    return { deadline, remaining, silent, elapsed, target: Math.min(48, this.base * 2) };
+    return { deadline, remaining, silent, elapsed, target: Math.min(this.ceiling, this.base * 2) };
   }
 
   private throughput = 0;
@@ -62,7 +62,10 @@ export class BufferPolicy {
   private base: number;
   private readonly margin: number;
 
-  constructor(bias: 'low' | 'medium' | 'high') {
+  private ceiling = 48;
+  private suggestions = 0;
+
+  constructor(bias: 'low' | 'medium' | 'high', private readonly format: 'hls' | 'dash' = 'hls') {
     this.base = { low: 10, medium: 16, high: 36 }[bias];
     this.margin = { low: 1.1, medium: 1.3, high: 1.5 }[bias];
   }
@@ -88,6 +91,12 @@ export class BufferPolicy {
     if (![duration, bytes, elapsedMs, bitrate, rate].every(v => Number.isFinite(v) && v > 0)
       || !Number.isFinite(ahead) || ahead < 0) return;
 
+    // Bound the estimated forward video bytes. Always allow two segments.
+    const connection = typeof navigator === 'undefined' ? undefined : (navigator as any).connection;
+    const constrained = (typeof navigator !== 'undefined' && (navigator as any).deviceMemory <= 2) || connection?.saveData || ['slow-2g','2g','3g'].includes(connection?.effectiveType);
+    const budget = (constrained ? 12 : 32) * 1024 * 1024;
+    const bitsPerSecond = Math.max(bitrate, bytes * 8 / duration);
+    this.ceiling = Math.min(48, Math.max(2 * duration, Math.floor(budget * 8 / bitsPerSecond)));
     const measured = bytes * 8000 / elapsedMs;
     // React quickly to a slowdown, but require sustained evidence for recovery.
     this.throughput = this.throughput ? 0.65 * this.throughput + 0.35 * measured : measured;
@@ -101,6 +110,7 @@ export class BufferPolicy {
     this.healthy = pressured ? 0 : this.healthy + 1;
     if (pressured) {
       this.recovering = true;
+      this.suggestions = 0;
       this.recent = [];
       this.sinceSuggestion = 0;
     } else if (this.recovering) {
@@ -111,9 +121,14 @@ export class BufferPolicy {
     // Conservative steps after a slowdown, at most one per three healthy transfers. Budget for audio and variable segment sizes.
     const recoveryBudget = this.recovering && this.sinceSuggestion >= 3 && deadline >= Math.max(8, 2 * duration)
       ? Math.min(this.throughput, ...this.recent) / (1.6 * rate) : 0;
-    if (recoveryBudget) this.sinceSuggestion = 0;
-    const desired = pressured ? Math.min(48, base * 2) : base;
-    const changed = desired > this.target || (desired < this.target && this.healthy >= 3);
+    if (recoveryBudget) {
+      this.sinceSuggestion = 0;
+      // DASH gets one hint per pressure episode. HLS may climb one further rung.
+      if (++this.suggestions >= (this.format === 'dash' ? 1 : 2)) this.recovering = false;
+    }
+    if (this.healthy >= 12) this.recovering = false;
+    const desired = Math.min(this.ceiling, pressured ? base * 2 : base);
+    const changed = desired > this.target || (desired < this.target && (this.healthy >= 3 || this.target > this.ceiling));
     if (changed) this.target = desired;
     const downgrade = risk && now - this.lastDrop >= 4000;
     if (downgrade) this.lastDrop = now;

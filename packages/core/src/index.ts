@@ -182,7 +182,7 @@ export class CorePlayerController implements PlayerPublicCore {
     this.currentEngine = engine;
     (this.currentEngine as any).setRuntimeConfig?.({
       performance: this.performance,
-      bufferPolicy: new BufferPolicy(this.abr.rebufferSafetyBias),
+      bufferPolicy: new BufferPolicy(this.abr.rebufferSafetyBias, engine.id === 'dash' ? 'dash' : 'hls'),
       abr: this.abr
     });
     this.pendingSeekTime = null;

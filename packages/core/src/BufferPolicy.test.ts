@@ -92,3 +92,22 @@ test('keeps suggesting recovery as a slow network improves', () => {
   expect(budgets.map(b => b > 0)).toEqual([false, false, false, true, false, false, true]);
   expect(budgets[6]).toBeGreaterThan(budgets[3] * 1.5);
 });
+
+test.each([['dash', 1], ['hls', 2]] as const)('%s recovery expires and re-arms only on pressure', (format, count) => {
+  const policy = new BufferPolicy('medium', format);
+  const fast = { ...sample, ahead: 24 };
+  for (let episode = 0; episode < 2; episode++) {
+    const start = episode * 100000;
+    policy.observe({ ...fast, elapsedMs: 7000 }, start);
+    const hints = Array.from({ length: 60 }, (_, i) => policy.observe(fast, start + (i + 1) * 1000)!.recoveryBudget);
+    expect(hints.filter(Boolean)).toHaveLength(count);
+    expect(hints.slice(6).every(hint => !hint)).toBe(true);
+  }
+});
+
+test('bounds large forward buffers by bytes while leaving space for two segments', () => {
+  const policy = new BufferPolicy('high');
+  const heavy = { ...sample, bitrate: 16000000, bytes: 8000000, ahead: 24 };
+  expect(policy.observe(heavy, 0)?.target).toBe(16);
+  expect(policy.observe({ ...heavy, bitrate: 50000000, bytes: 25000000 }, 1000)?.target).toBe(8);
+});
