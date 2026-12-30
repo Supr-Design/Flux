@@ -118,6 +118,10 @@ test.each([true, false])('only nudges recovery in automatic mode (auto=%s)', asy
   const frag = {type:'main', sn:2, level:0, duration:4, stats:{loaded:100,loading:{start:0,end:10}}};
   for (const handler of hls.handlers.get('FRAG_LOADED')!) handler('FRAG_LOADED',{frag});
   expect((hls as any).nextAutoLevel).toBe(auto ? 1 : 0);
+  Object.assign(hls.levels[1], {details:{live:false}});
+  Object.assign(hls, {nextAutoLevel:0});
+  for (const handler of hls.handlers.get('FRAG_LOADED')!) handler('FRAG_LOADED',{frag:{...frag,level:1}});
+  expect((hls as any).nextAutoLevel).toBe(0);
   await engine.destroy();
 });
 

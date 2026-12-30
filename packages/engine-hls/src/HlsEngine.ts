@@ -1,5 +1,5 @@
 import type { Fragment } from 'hls.js';
-import { replacementRange } from './qualityReplacement';
+import { replacementRange, ReplacementBudget } from './qualityReplacement';
 import { earlyInit } from './earlyInit';
 import { manifestLoader, type MasterRequest } from './manifestLoader';
 import { firstSegmentLoader } from './firstSegment';
@@ -213,6 +213,7 @@ export class HlsEngine implements IEngine {
       this.resetAppendQueueState();
       let firstFragRequested = false;
       const bufferedVideo = new Map<number, Fragment>();
+      const replacements = new ReplacementBudget();
       const arrival = new WeakMap<Fragment, number>();
       let firstFragReceived = false;
       let firstFragBuffered = false;
@@ -226,7 +227,7 @@ export class HlsEngine implements IEngine {
         ? { abrBandWidthFactor: 0.7, abrBandWidthUpFactor: 0.5 }
         : rebufferSafetyBias === 'low'
           ? { abrBandWidthFactor: 0.92, abrBandWidthUpFactor: 0.88 }
-          : { abrBandWidthFactor: 0.82, abrBandWidthUpFactor: 0.7 };
+          : { abrBandWidthFactor: 0.82, abrBandWidthUpFactor: 0.79 };
 
       const ewma = upgradeAggression === 'high'
         ? { abrEwmaFastLive: 2, abrEwmaSlowLive: 6, abrEwmaFastVoD: 2, abrEwmaSlowVoD: 8 }
@@ -259,6 +260,8 @@ export class HlsEngine implements IEngine {
         ...(master ? { pLoader: manifestLoader(HlsCtor.DefaultConfig.loader, source.src, master) } : {}),
         ...(preload ? { fLoader: preload.FirstLoader } : {}),
         enableWorker: true,
+        capLevelOnFPSDrop: true,
+        backBufferLength: (navigator as any).deviceMemory <= 2 ? 12 : 30,
         lowLatencyMode: startupMode === 'fast-first-frame',
         startLevel,
         maxBufferLength: manifestFastPath ? 8 : 16,
@@ -442,7 +445,7 @@ export class HlsEngine implements IEngine {
             this.emit('telemetry', { name: 'buffer_prediction', at: Date.now(), data: decision });
           }
           if (decision?.recoveryBudget && !video.paused && hls.autoLevelEnabled &&
-              frag.level < hls.maxAutoLevel && hls.nextAutoLevel <= frag.level) {
+              frag.level < hls.maxAutoLevel && hls.nextAutoLevel === frag.level) {
             const next = hls.levels[frag.level + 1];
             if ((next?.maxBitrate || next?.bitrate) <= decision.recoveryBudget) {
               hls.nextAutoLevel = frag.level + 1;
@@ -471,13 +474,16 @@ export class HlsEngine implements IEngine {
         const frag: Fragment | undefined = data?.frag;
         const hls = this.hls;
         const video = this.video;
-        if (hls && video && version === this.loadVersion && frag?.type === 'main' && typeof frag.sn === 'number') {
+        if (hls && video && policy && !connection?.saveData && !hls.latestLevelDetails?.live && version === this.loadVersion && frag?.type === 'main' && typeof frag.sn === 'number') {
           for (const [sn, old] of bufferedVideo) if (old.end < video.currentTime) bufferedVideo.delete(sn);
           bufferedVideo.set(frag.sn, frag);
           const seconds = arrival.get(frag);
-          const range = seconds && hls.autoLevelEnabled && !video.paused && !video.seeking && !connection?.saveData
-            ? replacementRange(bufferedVideo.values(), frag, video.currentTime, seconds, video.playbackRate) : undefined;
-          if (range) {
+          const bitrate = hls.levels[frag.level]?.maxBitrate || hls.levels[frag.level]?.bitrate;
+          const range = seconds && bitrate > 0 && !policy.underPressure && hls.autoLevelEnabled && !video.paused &&
+            !video.seeking && frag.level > 0 && hls.nextAutoLevel >= frag.level
+            ? replacementRange(bufferedVideo.values(), frag, video.currentTime, seconds, video.playbackRate, bitrate) : undefined;
+          if (range && (this.getBufferedAheadSeconds() ?? 0) >= range.endOffset - video.currentTime - 0.1 &&
+              replacements.allow(frag.level, range.endOffset - range.startOffset + 0.5, bitrate)) {
             for (const [sn, old] of bufferedVideo) if (old.end > range.startOffset && old.start < range.endOffset) bufferedVideo.delete(sn);
             const type = hls.audioTracks.some((track: any) => track.url) ? 'video' : null;
             hls.trigger(HlsCtor.Events.BUFFER_FLUSHING, { ...range, type });
