@@ -140,3 +140,17 @@ test.each(['controls', 'autoplay', 'aggressive'])('keeps %s playback immediate',
   expect(player.getSessionTrace?.().some(e => e.event === 'startup_gate_pending')).toBe(false);
   await player.destroy();
 });
+
+test('playback-only entry mounts a bare video and exposes startup milestones', async () => {
+  const { createPlayer: playback } = await import('./playback');
+  const player = playback('#player', { source: { src: 'movie.mp4' } });
+  await player.load({ src: 'movie.mp4', type: 'mp4' });
+  const video = document.querySelector<HTMLVideoElement>('#player > video')!;
+  expect(video).toBeTruthy();
+  expect(document.querySelector('#player button')).toBeNull();
+  video.dispatchEvent(new Event('loadedmetadata'));
+  video.dispatchEvent(new Event('loadeddata'));
+  expect(player.getSessionTrace?.().map(e => e.event)).toEqual(expect.arrayContaining(['video_metadata_ready','video_data_ready']));
+  await player.destroy();
+  expect(document.querySelector('#player > video')).toBeNull();
+});

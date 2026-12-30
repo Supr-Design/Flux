@@ -8,6 +8,7 @@
   "types": "./index.d.ts",
   "exports": {
     ".": { "types": "./index.d.ts", "import": "./flux-player.es.js" },
+    "./playback": { "types": "./playback.d.ts", "import": "./playback.js" },
     "./styles.css": "./styles.css",
     "./flux-player.umd.js": "./flux-player.umd.js"
   },

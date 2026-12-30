@@ -16,6 +16,7 @@ for (const [source, dest] of [
 // imports inside the standalone package, including under NodeNext resolution.
 for (const [source, dest] of [
   ['core/dist/src/types', 'types'],
+  ['player/dist/src/playback', 'playback'],
   ['player/dist/src/createPlayer', 'createPlayer'],
   ['player/dist/src/autoInit', 'autoInit'],
   ['player/dist/src/browser', 'index']

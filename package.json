@@ -15,7 +15,7 @@
     "build:lab": "cd apps/benchmark-dashboard && FLUX_PAGES=1 ../../node_modules/.bin/vite build --outDir ../demo/dist/benchmarks --emptyOutDir",
     "build:benchmark": "cd apps/benchmark-dashboard && ../../node_modules/.bin/vite build",
     "build:player:browser": "cd packages/player && ../../node_modules/.bin/vite build -c vite.config.ts && cp styles.css dist/styles.css",
-    "build:npm": "tsc --build packages/player && vite build packages/player --config packages/player/vite.config.ts --outDir ../../dist/npm --emptyOutDir && node scripts/prepare-npm.mjs",
+    "build:npm": "tsc --build packages/player && vite build packages/player --config packages/player/vite.config.ts --outDir ../../dist/npm --emptyOutDir && FLUX_PLAYBACK_ONLY=1 vite build packages/player --config packages/player/vite.config.ts --outDir ../../dist/npm && node scripts/prepare-npm.mjs",
     "pack:npm": "npm run build:npm && npm pack ./dist/npm --pack-destination ./dist",
     "test": "node_modules/.bin/vitest run",
     "test:watch": "node_modules/.bin/vitest",

@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
+const playback = process.env.FLUX_PLAYBACK_ONLY === '1';
 export default defineConfig({
   plugins: [{
     name: 'flux-distribution-licenses',
@@ -17,13 +18,14 @@ export default defineConfig({
     emptyOutDir: false,
     cssCodeSplit: false,
     lib: {
-      entry: resolve(__dirname, 'src/browser.ts'),
+      entry: resolve(__dirname, playback ? 'src/playback.ts' : 'src/browser.ts'),
       name: 'Flux',
-      formats: ['es', 'umd'],
-      fileName: (format) => `flux-player.${format}.js`
+      formats: playback ? ['es'] : ['es', 'umd'],
+      fileName: (format) => playback ? 'playback.js' : `flux-player.${format}.js`
     },
     rollupOptions: {
       output: {
+        minify: true,
         assetFileNames: (assetInfo) => {
           if (assetInfo.name?.endsWith('.css')) {
             return 'styles.css';
