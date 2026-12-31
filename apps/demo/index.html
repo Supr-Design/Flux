@@ -12,7 +12,7 @@
     <section id="showcasePanel" class="tab-panel">
       <header class="intro">
         <h1>Playback studio<span>.</span></h1>
-        <p>Switch tracks, compare codecs and test protected playback with Blender open films. <a href="./benchmarks/">Compare player speeds ↗</a> · <a href="https://www.npmjs.com/package/@supr-design/flux-player/v/1.4.1">Flux v1.4.1 on npm ↗</a></p>
+        <p>Switch tracks, compare codecs and test protected playback with Blender open films. <a href="./benchmarks/">Compare player speeds ↗</a> · <a href="https://www.npmjs.com/package/@supr-design/flux-player/v/1.4.2">Flux v1.4.2 on npm ↗</a></p>
         <details id="buildInfo" class="build-info">
           <summary>Build <code data-build="sha"></code> <span data-build="message"></span></summary>
           <dl>
@@ -273,13 +273,13 @@
         </figure>
         <article class="doc-card full">
           <h3 id="docs-npm">Set up your first player</h3>
-          <p>This example puts a working film on a plain web page. You’ll need a text editor and Node.js 22.12 or later, which includes the npm command. If your site already uses Vite, start in that project and run <code>npm install @supr-design/flux-player@1.4.1</code> to install the published package. This is the version used by the studio.</p>
+          <p>This example puts a working film on a plain web page. You’ll need a text editor and Node.js 22.12 or later, which includes the npm command. If your site already uses Vite, start in that project and run <code>npm install @supr-design/flux-player@1.4.2</code> to install the published package. This is the version used by the studio.</p>
           <ol class="guide-steps">
             <li><strong>Create a project.</strong> Open a terminal and run these commands, one line at a time. Vite serves your files so you can preview changes in a browser.
               <pre class="code-block">mkdir flux-demo
 cd flux-demo
 npm init -y
-npm install @supr-design/flux-player@1.4.1
+npm install @supr-design/flux-player@1.4.2
 npm install --save-dev vite@8</pre></li>
             <li><strong>Create <code>index.html</code> inside <code>flux-demo</code>.</strong> The empty box gives the video its place and size on the page.
               <pre class="code-block">&lt;!doctype html&gt;
@@ -335,7 +335,7 @@ const player = createPlayer('#player', {
           <h3 id="docs-icons">Change the play button and other icons</h3>
           <p>Custom icons have been available since Flux v1.2.0. To preview the feature here, open <strong>Player lab → Theme → Play and pause icons → Outline</strong>, then play and pause the film.</p>
           <ol class="guide-steps">
-            <li><strong>Install the published version if needed.</strong> In your app’s terminal, run <code>npm install @supr-design/flux-player@1.4.1</code> and restart Vite. Keep your existing imports in <code>main.js</code>.</li>
+            <li><strong>Install the published version if needed.</strong> In your app’s terminal, run <code>npm install @supr-design/flux-player@1.4.2</code> and restart Vite. Keep your existing imports in <code>main.js</code>.</li>
             <li><strong>Add two pictures.</strong> Create <code>public/icons/</code> in your app and put <code>play.svg</code> and <code>pause.svg</code> there. You can start with the studio’s <a href="./icons/outline-play.svg" download="play.svg">play icon</a> and <a href="./icons/outline-pause.svg" download="pause.svg">pause icon</a>. Vite serves files inside <code>public</code> at the site address, so the URL begins with <code>./icons/</code>.</li>
             <li><strong>Tell Flux which pictures to use.</strong> Add <code>ui</code> alongside <code>source</code> and <code>theme</code> in your existing configuration. Here is the full call to replace in <code>main.js</code>; keep your imports above it.
               <pre class="code-block">const player = createPlayer('#player', {
@@ -356,7 +356,7 @@ const player = createPlayer('#player', {
 
         <article class="doc-card full">
           <h3 id="docs-toolbar">Choose which toolbar buttons appear</h3>
-          <p>Use this with the v1.4.1 build or the source build. After the player is created, paste this in <code>main.js</code>. It hides picture in picture and adds a button that skips ahead ten seconds.</p>
+          <p>Use this with the v1.4.2 build or the source build. After the player is created, paste this in <code>main.js</code>. It hides picture in picture and adds a button that skips ahead ten seconds.</p>
           <pre class="code-block">player.setToolbar({
   hidden: ['pip'],
   buttons: [{
@@ -369,8 +369,8 @@ const player = createPlayer('#player', {
 
         <article class="doc-card full">
           <h3 id="docs-source">Build from source</h3>
-          <p>Use the tagged source to build the same player as v1.4.1 or to make your own changes. Download and extract the <a href="https://github.com/Supr-Design/Flux/archive/refs/tags/v1.4.1.zip">v1.4.1 source ZIP</a>, or clone the tag with Git.</p>
-          <pre class="code-block">git clone --branch v1.4.1 --depth 1 https://github.com/Supr-Design/Flux.git</pre>
+          <p>Use the tagged source to build the same player as v1.4.2 or to make your own changes. Download and extract the <a href="https://github.com/Supr-Design/Flux/archive/refs/tags/v1.4.2.zip">v1.4.2 source ZIP</a>, or clone the tag with Git.</p>
+          <pre class="code-block">git clone --branch v1.4.2 --depth 1 https://github.com/Supr-Design/Flux.git</pre>
           <p>Open a terminal in the extracted or cloned folder containing <code>package-lock.json</code>. With Node.js 22.12+ and npm installed, run these commands in a Bash-compatible shell.</p>
           <pre class="code-block">npm ci
 npm run build</pre>
@@ -387,7 +387,7 @@ npm run build</pre>
 &lt;/script&gt;</pre>
           <h4>React, Svelte or another bundled app</h4>
           <p>From the Flux checkout, package the build into an empty output directory.</p>
-          <pre class="code-block">bash scripts/pack-release.sh v1.4.1 release-artifacts</pre>
+          <pre class="code-block">bash scripts/pack-release.sh v1.4.2 release-artifacts</pre>
           <p>Copy the resulting <code>release-artifacts</code> directory into your app beside its <code>package.json</code>. From that app directory, run:</p>
           <pre class="code-block">(cd release-artifacts &amp;&amp; shasum -a 256 -c SHA256SUMS.txt)
 npm install ./release-artifacts/*.tgz</pre>
@@ -500,9 +500,9 @@ await player.load({ src: 'https://example.com/live.mpd' });</pre>
 
         <article class="doc-card full">
           <h3 id="docs-release">Install from GitHub Releases</h3>
-          <p><a href="https://github.com/Supr-Design/Flux/releases/tag/v1.4.1">Download the v1.4.1 release assets</a>. For a bundled app, put all ten <code>flux-*-1.4.1.tgz</code> files and <code>SHA256SUMS.txt</code> in <code>vendor/flux/v1.4.1/</code>. From your app directory, run the commands below, then use the framework example above.</p>
-          <pre class="code-block">(cd vendor/flux/v1.4.1 &amp;&amp; shasum -a 256 -c SHA256SUMS.txt)
-npm install ./vendor/flux/v1.4.1/*.tgz</pre>
+          <p><a href="https://github.com/Supr-Design/Flux/releases/tag/v1.4.2">Download the v1.4.2 release assets</a>. For a bundled app, put all ten <code>flux-*-1.4.2.tgz</code> files and <code>SHA256SUMS.txt</code> in <code>vendor/flux/v1.4.2/</code>. From your app directory, run the commands below, then use the framework example above.</p>
+          <pre class="code-block">(cd vendor/flux/v1.4.2 &amp;&amp; shasum -a 256 -c SHA256SUMS.txt)
+npm install ./vendor/flux/v1.4.2/*.tgz</pre>
           <p>For plain HTML, download the player and ui-default tarballs. Extract <code>package/dist/flux-player.umd.js</code> from the player archive and <code>package/src/styles/player.css</code> from ui-default. Serve both under <code>vendor/flux/</code> and use the Script Tag example.</p>
         </article>
 
@@ -523,7 +523,7 @@ npm install ./vendor/flux/v1.4.1/*.tgz</pre>
 
         <article class="doc-card full">
           <h3 id="docs-streaming">Streaming and recovery</h3>
-          <p>Flux v1.4.1 includes channel switching, seek previews and backup streams. To try them here, play HLS streaming, point to MPEG-DASH for a moment, then select it. Open Analytics to watch the new stream fill its buffer.</p>
+          <p>Flux v1.4.2 includes channel switching, seek previews and backup streams. To try them here, play HLS streaming, point to MPEG-DASH for a moment, then select it. Open Analytics to watch the new stream fill its buffer.</p>
           <p>In your own project, replace these example URLs with your videos. Add a button with the ID <code>next</code>. Use the same player instance for both channels.</p>
           <pre class="code-block">const player = createPlayer('#player', {
   source: { src: '/media/current.m3u8', muted: true },
@@ -570,7 +570,7 @@ button.onclick = () => player.switchChannel(next).catch(console.error);</pre>
           <h4>State, events and diagnostics</h4>
           <dl class="method-list">
             <div><dt><code>getState()</code></dt><dd>Return a playback snapshot including status, currentTime, buffered ranges and available tracks.</dd></div>
-            <div><dt><code>getStats()</code></dt><dd>Return the same playback snapshot shape as getState() in v1.4.1.</dd></div>
+            <div><dt><code>getStats()</code></dt><dd>Return the same playback snapshot shape as getState() in v1.4.2.</dd></div>
             <div><dt><code>on(event, callback)</code></dt><dd>Subscribe to an event such as playing, waiting or error. The return value is an unsubscribe function.</dd></div>
             <div><dt><code>getStartupMetrics()</code></dt><dd>Return startup timing, rebuffer counts and durations, and bitrate history. First-frame timing becomes available after a frame is observed.</dd></div>
             <div><dt><code>printStartupReport()</code></dt><dd>Print a startup timing report to the browser console.</dd></div>
