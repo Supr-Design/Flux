@@ -271,8 +271,11 @@ export class DashEngine implements IEngine {
       const end = request?.endDate ?? request?.requestEndDate;
       if (!video || video.seeking || this.player !== player || request?.mediaType !== 'video'
           || request.type !== 'MediaSegment' || player.isDynamic() || !request.startDate || !end) return;
-      if (policy && this.getQualityLadder().length > 1) policy.enableAdaptiveReserve(video);
+      const levels = policy ? this.getQualityLadder() : [];
+      if (levels.length > 1) policy?.enableAdaptiveReserve(video);
+      const index = levels.findIndex(level => level.id === request.representation?.id);
       const decision = policy?.observeVideo(video, {
+        nextBitrate: index >= 0 ? levels[index + 1]?.bitrate ?? Infinity : Infinity,
         duration: request.duration, bytes: response?.byteLength,
         elapsedMs: Number(end) - Number(request.startDate),
         bitrate: request.representation?.bandwidth ?? player.getCurrentRepresentationForType('video')?.bandwidth
@@ -298,7 +301,7 @@ export class DashEngine implements IEngine {
           // One recommendation per recovery. Skip an intermediate rung only
           // with a deep reserve and three transfers supporting the higher rate.
           const higher = ladder[current + 2];
-          const skip = decision.deadline >= Math.max(28, 6 * request.duration) &&
+          const skip = decision.deadline >= Math.max(24, 5 * request.duration) &&
             higher?.bitrate > next.bitrate && higher.bitrate <= decision.recoveryBudget &&
             !(navigator as any).connection?.saveData && this.runtimeConfig.abr.upgradeAggression !== 'low';
           const to = current + (skip ? 2 : 1);

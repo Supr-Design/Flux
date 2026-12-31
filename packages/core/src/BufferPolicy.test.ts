@@ -111,3 +111,13 @@ test('bounds large forward buffers by bytes while leaving space for two segments
   expect(policy.observe(heavy, 0)?.target).toBe(16);
   expect(policy.observe({ ...heavy, bitrate: 50000000, bytes: 25000000 }, 1000)?.target).toBe(8);
 });
+
+test('DASH saves its one hint until the next bitrate is affordable', () => {
+  const policy = new BufferPolicy('medium', 'dash');
+  policy.observe({ ...sample, elapsedMs: 7000 }, 0);
+  const healthy = { ...sample, ahead: 30, nextBitrate: 2100000 };
+  const hints = Array.from({ length: 12 }, (_, i) => policy.observe(healthy, 1000 * (i + 1))!.recoveryBudget);
+  expect(hints.slice(0, 3)).toEqual([0, 0, 0]);
+  expect(hints.filter(Boolean)).toHaveLength(1);
+  expect(Math.max(...hints)).toBeGreaterThanOrEqual(healthy.nextBitrate);
+});

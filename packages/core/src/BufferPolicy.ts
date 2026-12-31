@@ -3,6 +3,7 @@ interface SegmentSample {
   bytes: number;
   elapsedMs: number;
   bitrate: number;
+  nextBitrate?: number;
   ahead: number;
   rate: number;
 }
@@ -119,8 +120,10 @@ export class BufferPolicy {
       this.sinceSuggestion++;
     }
     // Conservative steps after a slowdown, at most one per three healthy transfers. Budget for audio and variable segment sizes.
-    const recoveryBudget = this.recovering && this.sinceSuggestion >= 3 && deadline >= Math.max(8, 2 * duration)
+    const available = this.recovering && this.sinceSuggestion >= 3 && deadline >= Math.max(8, 2 * duration)
       ? Math.min(this.throughput, ...this.recent) / (1.6 * rate) : 0;
+    // Don't spend the recovery hint until the next rung fits.
+    const recoveryBudget = available >= (sample.nextBitrate ?? 0) ? available : 0;
     if (recoveryBudget) {
       this.sinceSuggestion = 0;
       // DASH gets one hint per pressure episode. HLS may climb one further rung.
