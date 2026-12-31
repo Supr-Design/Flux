@@ -1,6 +1,8 @@
 export type SourceType = 'auto' | 'mp4' | 'webm' | 'hls' | 'dash';
 
 export interface PlayerSource {
+  /** Prefer a codec when DASH offers parallel video tracks. Falls back to available tracks. */
+  preferredVideoCodec?: 'avc' | 'hevc';
   /** Equivalent clear streams on alternate HTTPS origins, in retry order. */
   fallbackSrcs?: string[];
   /** DASH EME license endpoints. Supply short-lived client credentials at runtime. */

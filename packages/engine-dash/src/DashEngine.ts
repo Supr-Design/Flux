@@ -1,4 +1,5 @@
 import { NetworkRecovery } from '@flux/core';
+import { audioWindow, warmAudio } from './audioSwitch';
 import { startupRange } from './startupRange';
 import type { BufferPolicy, EarlyDash, IEngine, PlayerSource, EngineEvents } from '@flux/core';
 
@@ -162,6 +163,7 @@ export class DashEngine implements IEngine {
   }
 
   async load(source: PlayerSource): Promise<void> {
+    this.cancelAudioSwitch();
     if (!this.video) throw new Error("Video element not attached");
     this.video.poster = source.poster || '';
     const version = ++this.loadVersion;
@@ -197,6 +199,14 @@ export class DashEngine implements IEngine {
     const startupMode = this.runtimeConfig.performance.startupMode;
     const manifestFastPath = this.runtimeConfig.performance.manifestFastPath || startupMode === 'fast-first-frame';
     if (source.drm) this.player.setProtectionData(source.drm);
+    if (source.preferredVideoCodec) {
+      const codec = source.preferredVideoCodec === 'avc' ? /\bavc[13]\b/i : /\b(?:hev1|hvc1)\b/i;
+      this.player.setCustomInitialTrackSelectionFunction?.((tracks: any[]) => {
+        if (tracks[0]?.type !== 'video') return tracks;
+        const preferred = tracks.filter(track => codec.test(track.codec));
+        return preferred.length ? preferred : tracks;
+      });
+    }
 
     const initialBitrateKbps = startupProfile === 'fast'
       ? 350
@@ -204,11 +214,16 @@ export class DashEngine implements IEngine {
         ? 1400
         : 800;
 
+    // Replacing already-buffered video during a resolution change can
+    // interrupt presentation even when the decoder reports no dropped frames.
+    // In safety-first mode switch at the next unbuffered segment instead.
+    const allowReplacement = this.runtimeConfig.abr.rebufferSafetyBias !== 'high' &&
+      !(navigator as any).connection?.saveData;
     this.player.updateSettings({
       streaming: {
         capabilities: { useMediaCapabilitiesApi: true },
         buffer: {
-          fastSwitchEnabled: manifestFastPath && !(navigator as any).connection?.saveData,
+          fastSwitchEnabled: manifestFastPath && allowReplacement,
           bufferToKeep: (navigator as any).deviceMemory <= 2 ? 10 : 20,
           bufferTimeDefault: manifestFastPath ? 4 : 12
         },
@@ -223,13 +238,21 @@ export class DashEngine implements IEngine {
           ...(manifestFastPath ? { defaultTimeout: 100 } : {})
         },
         abr: {
+          usePixelRatioInLimitBitrateByPortal: true,
           // Let dash.js abandon a slow segment before it consumes the reserve.
-          rules: { abandonRequestsRule: {
-            active: true, parameters: {
-              abandonDurationMultiplier: 1.25, minSegmentDownloadTimeThresholdInMs: 500,
-              minThroughputSamplesThreshold: 4
+          rules: {
+            // Throughput alone cannot tell whether the device can decode a rung.
+            droppedFramesRule: {
+              active: true,
+              parameters: { minimumSampleSize: 60, droppedFramesPercentageThreshold: 0.05 }
+            },
+            abandonRequestsRule: {
+              active: true, parameters: {
+                abandonDurationMultiplier: 1.25, minSegmentDownloadTimeThresholdInMs: 500,
+                minThroughputSamplesThreshold: 4
+              }
             }
-          } },
+          },
           autoSwitchBitrate: {
             video: true
           },
@@ -296,16 +319,19 @@ export class DashEngine implements IEngine {
         const current = this.currentQualityIndex();
         const ladder = this.getQualityLadder();
         const next = ladder[current + 1];
+        const displayWidth = this.limitToDisplay() && video.clientWidth
+          ? video.clientWidth * (window.devicePixelRatio || 1) : Infinity;
         if (current >= 0 && request.representation?.id === ladder[current].id &&
+            !(next?.width > displayWidth) &&
             next?.bitrate > ladder[current].bitrate && next.bitrate <= decision.recoveryBudget) {
           // One recommendation per recovery. Skip an intermediate rung only
           // with a deep reserve and three transfers supporting the higher rate.
           const higher = ladder[current + 2];
           const skip = decision.deadline >= Math.max(24, 5 * request.duration) &&
-            higher?.bitrate > next.bitrate && higher.bitrate <= decision.recoveryBudget &&
+            !(higher?.width > displayWidth) && higher?.bitrate > next.bitrate && higher.bitrate <= decision.recoveryBudget &&
             !(navigator as any).connection?.saveData && this.runtimeConfig.abr.upgradeAggression !== 'low';
           const to = current + (skip ? 2 : 1);
-          const replace = !manifestFastPath && !video.seeking && !video.ended &&
+          const replace = allowReplacement && !manifestFastPath && !video.seeking && !video.ended &&
             decision.deadline >= Math.max(28, request.duration * 6) &&
             decision.recoveryBudget >= ladder[to].bitrate * 1.15 &&
             !(navigator as any).connection?.saveData && this.runtimeConfig.abr.upgradeAggression !== 'low';
@@ -337,8 +363,8 @@ export class DashEngine implements IEngine {
       }
     });
 
-    this.player.on(dashjs.MediaPlayer.events.TRACK_CHANGE_RENDERED, () => {
-      this.ladder = undefined;
+    this.player.on(dashjs.MediaPlayer.events.TRACK_CHANGE_RENDERED, (event: { mediaType?: string }) => {
+      if (!event?.mediaType || event.mediaType === 'video') this.invalidateLadder();
       this.syncTracks();
     });
 
@@ -448,7 +474,6 @@ export class DashEngine implements IEngine {
     const previous = this.previousCeiling;
     this.previousCeiling = undefined;
     this.player?.updateSettings({ streaming: { abr: { maxBitrate: { video: previous } } } });
-    this.ladder = undefined;
     this.emit('telemetry', { name: 'abr_reserve_restored', at: Date.now() });
   }
 
@@ -466,8 +491,7 @@ export class DashEngine implements IEngine {
     for (const key of ['MANIFEST_LOADED', 'STREAM_UPDATED', 'PERIOD_SWITCH_STARTED', 'PERIOD_SWITCH_COMPLETED']) {
       const event = this.dashjs.MediaPlayer.events[key];
       if (event) this.player.on(event, () => {
-        if (key === 'PERIOD_SWITCH_STARTED') this.releaseReserve();
-        this.ladder = undefined;
+        this.invalidateLadder();
       });
     }
 
@@ -516,6 +540,7 @@ export class DashEngine implements IEngine {
   }
 
   private reload(mirror?: string) {
+    this.cancelAudioSwitch();
     if (!this.lastSource || !this.player) return;
     if (mirror) this.lastSource = { ...this.lastSource, src: mirror };
     const position = this.video?.currentTime;
@@ -576,7 +601,7 @@ export class DashEngine implements IEngine {
     if (isDecode) {
       const currentQuality = this.currentQualityIndex();
       if (typeof currentQuality === 'number' && currentQuality > 0) {
-        this.player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: false } } } });
+        this.player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: false }, limitBitrateByPortal: false } } });
         this.player.setRepresentationForTypeByIndex?.('video', currentQuality - 1);
         this.emit('error', {
           error: {
@@ -597,6 +622,21 @@ export class DashEngine implements IEngine {
     return this.getQualityLadder().findIndex(rep => rep.id === id);
   }
 
+  // dash.js filters getRepresentationsByType when the portal limit is on.
+  // Capture all manual choices before applying the automatic display limit.
+  private invalidateLadder() {
+    this.releaseReserve();
+    this.ladder = undefined;
+    if (this.player?.getSettings().streaming?.abr?.limitBitrateByPortal) {
+      this.player.updateSettings({ streaming: { abr: { limitBitrateByPortal: false } } });
+    }
+  }
+
+  private limitToDisplay(): boolean {
+    return this.runtimeConfig.abr.rebufferSafetyBias === 'high' &&
+      !!this.ladder?.length && !this.player?.isDynamic?.();
+  }
+
   private getQualityLadder(): any[] {
     if (!this.player) return [];
     if (this.ladder) return this.ladder;
@@ -609,13 +649,18 @@ export class DashEngine implements IEngine {
 
     const reps = p.getRepresentationsByType?.('video');
     if (Array.isArray(reps) && reps.length > 0) {
-      return this.ladder = reps.map((rep: any, index: number) => ({
+      const levels = reps.map((rep: any, index: number) => ({
         qualityIndex: rep.qualityIndex ?? index,
         bitrate: rep.bandwidth ?? rep.bitrate,
         width: rep.width,
         height: rep.height,
         id: rep.id
       }));
+      this.ladder = levels;
+      if (this.limitToDisplay() && this.player.getSettings().streaming?.abr?.autoSwitchBitrate?.video) {
+        this.player.updateSettings({ streaming: { abr: { limitBitrateByPortal: true } } });
+      }
+      return levels;
     }
 
     return [];
@@ -776,6 +821,7 @@ export class DashEngine implements IEngine {
   }
 
   async destroy(): Promise<void> {
+    this.cancelAudioSwitch();
     this.previousCeiling = undefined;
     this.recovery.reset();
     ++this.loadVersion;
@@ -820,10 +866,10 @@ export class DashEngine implements IEngine {
     if (this.player) {
       this.releaseReserve();
       if (level === 'auto') {
-        this.player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: true } } } });
+        this.player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: true }, limitBitrateByPortal: this.limitToDisplay() } } });
         this.emit('qualitychange', { level: 'auto' });
       } else {
-        this.player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: false } } } });
+        this.player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: false }, limitBitrateByPortal: false } } });
         this.player.setRepresentationForTypeByIndex('video', Number(level));
         this.emit('qualitychange', { level });
       }
@@ -851,23 +897,43 @@ export class DashEngine implements IEngine {
     }
   }
 
+  private audioSwitch?: AbortController;
+
+  private cancelAudioSwitch() {
+    this.audioSwitch?.abort();
+    this.audioSwitch = undefined;
+  }
+
   setAudioTrack(trackId: string): void {
-    if (this.player) {
-        const tracks = this.player.getTracksFor('audio');
-        const targetIndex = tracks.findIndex((t: any, index: number) => this.matchesTrackId(t, index, trackId));
-        if (targetIndex >= 0) {
-            const targetTrack = tracks[targetIndex];
-            if (typeof this.player.setInitialMediaSettingsFor === 'function') {
-              this.player.setInitialMediaSettingsFor('audio', {
-                lang: targetTrack?.lang,
-                index: targetTrack?.index,
-                role: Array.isArray(targetTrack?.roles) ? targetTrack.roles[0] : undefined
-              });
-            }
-            this.player.setCurrentTrack(targetTrack);
-        }
-        this.syncTracks();
-    }
+    this.cancelAudioSwitch();
+    const player = this.player;
+    const video = this.video;
+    if (!player || !video) return;
+    const tracks = player.getTracksFor('audio');
+    const target = tracks.find((t: any, i: number) => this.matchesTrackId(t, i, trackId));
+    if (!target || player.getCurrentTrackFor?.('audio') === target) return;
+
+    const apply = () => {
+      player.setInitialMediaSettingsFor?.('audio', {
+        lang: target.lang, index: target.index,
+        role: Array.isArray(target.roles) ? target.roles[0] : undefined
+      });
+      player.setCurrentTrack(target);
+      this.syncTracks();
+    };
+
+    // Keep the existing soundtrack playing while the replacement downloads.
+    const current = () => audioWindow(player.getManifest?.(), target.index, video.currentTime);
+    const urls = !video.paused && !video.seeking && !this.lastSource?.drm &&
+      !(navigator as any).connection?.saveData && this.runtimeConfig.abr.rebufferSafetyBias === 'high'
+      ? current() : [];
+    if (!urls.length) return apply();
+    const pending = this.audioSwitch = new AbortController();
+    void warmAudio(urls, pending, current).then(() => {
+      if (this.audioSwitch !== pending || this.player !== player) return;
+      this.audioSwitch = undefined;
+      apply();
+    });
   }
 
   on<K extends keyof EngineEvents>(event: K, cb: (payload: EngineEvents[K]) => void): () => void {
