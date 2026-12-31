@@ -185,6 +185,28 @@ test.each([0, 1, 2])('respects the next automatic HLS level (%i) when refilling'
   await engine.destroy();
 });
 
+test('labels HLS as live from its playlist until the event ends', async () => {
+  const engine = new HlsEngine();
+  const video = document.createElement('video');
+  Object.defineProperties(video, { duration: { value: 612 }, readyState: { value: 4 } });
+  await engine.preload({ default: FakeHls } as any);
+  engine.attach(video);
+  await engine.load({ src: 'live.m3u8' });
+  const hls = FakeHls.instances[0];
+  const changes: unknown[] = [];
+  engine.on('durationchange', change => changes.push(change));
+
+  Object.assign(hls, { latestLevelDetails: { live: true } });
+  hls.fire('LEVEL_UPDATED', { details: { live: true } });
+  video.dispatchEvent(new Event('durationchange'));
+  expect(changes).toEqual([{ duration: 612, isLive: true }]);
+
+  hls.fire('LEVEL_UPDATED', { details: { live: true } });
+  hls.fire('LEVEL_UPDATED', { details: { live: false } });
+  expect(changes.slice(1)).toEqual([{ duration: 612, isLive: false }]);
+  await engine.destroy();
+});
+
 test('keeps startup requests when hls.js restarts loading before the first segment is buffered', async () => {
   const start = async () => {
     const engine = new HlsEngine();

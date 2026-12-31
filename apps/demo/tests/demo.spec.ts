@@ -267,6 +267,21 @@ for (const format of ['hls', 'dash']) {
   });
 }
 
+test('shows an HLS stream without an end marker as live', async ({ page }) => {
+  await page.goto('about:blank');
+  await page.route(/\/films\/sintel\/[^/]+\.m3u8$/, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('#EXT-X-ENDLIST', '') });
+  });
+  await page.goto('./', { waitUntil: 'domcontentloaded' });
+  await page.locator('.flux-player-big-play').click();
+  await expect.poll(() => page.locator('#player .flux-player-video')
+    .evaluate(v => (v as HTMLVideoElement).readyState)).toBeGreaterThan(1);
+  await expect(page.locator('#player .flux-player-live-badge')).not.toHaveClass(/flux-hidden/);
+  // Live playlists keep refreshing. Release any request still in flight before the page closes.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('HLS requests one combined startup range per track', async ({ page }) => {
   await page.goto('about:blank'); // Stop the previous player before intercepting requests.
   const startRanges: string[] = [];

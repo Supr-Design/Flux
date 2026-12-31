@@ -180,7 +180,10 @@ export class HlsEngine implements IEngine {
     forward('canplay', 'ready');
     
     forward('timeupdate', 'timeupdate', () => ({ currentTime: this.video!.currentTime }));
-    forward('durationchange', 'durationchange', () => ({ duration: this.video!.duration }));
+    // hls.js gives live streams a finite, growing duration. Only the playlist says whether it is live.
+    forward('durationchange', 'durationchange', () => ({
+      duration: this.video!.duration, isLive: this.hls?.latestLevelDetails?.live
+    }));
     forward('volumechange', 'volumechange', () => ({ volume: this.video!.volume, muted: this.video!.muted }));
     forward('ratechange', 'ratechange', () => ({ playbackRate: this.video!.playbackRate }));
     
@@ -332,6 +335,16 @@ export class HlsEngine implements IEngine {
       hls.on(HlsCtor.Events.ERROR, (_: unknown, data: any) => { if (data?.fatal) starting = false; });
       hls.on(HlsCtor.Events.FRAG_BUFFERED, (_: unknown, data: any) => {
         if (data?.frag?.type === 'main') starting = false;
+      });
+
+      // The duration may not change when a live event ends, so report that from the playlist.
+      let live: boolean | undefined;
+      hls.on(HlsCtor.Events.LEVEL_UPDATED, (_: unknown, data: any) => {
+        const previous = live;
+        live = data?.details?.live;
+        if (previous !== undefined && previous !== live && this.video?.readyState && version === this.loadVersion) {
+          this.emit('durationchange', { duration: this.video.duration, isLive: live });
+        }
       });
 
       this.hls.loadSource(source.src);
