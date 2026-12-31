@@ -21,6 +21,9 @@ class FakeHls {
 
   constructor(public config: { startLevel: number; startFragPrefetch?: boolean; fLoader?: unknown }) {
     this.startLevel = config.startLevel;
+    const restart = vi.fn();
+    this.startLoad = restart;
+    FakeHls.restarts.set(this, restart);
     FakeHls.instances.push(this);
   }
   on(event: string, handler: Handler) {
@@ -33,6 +36,13 @@ class FakeHls {
     });
   }
   attachMedia() {}
+  loadingEnabled = true;
+  static restarts = new WeakMap<FakeHls, ReturnType<typeof vi.fn>>();
+  startLoad: (position?: number) => void;
+  resumeBuffering = vi.fn();
+  fire(event: string, data?: any) {
+    for (const handler of this.handlers.get(event) ?? []) handler(event, data);
+  }
   destroy() {}
 }
 
@@ -173,4 +183,41 @@ test.each([0, 1, 2])('respects the next automatic HLS level (%i) when refilling'
   }
   expect(trigger.mock.calls.filter(call => call[0] === 'BUFFER_FLUSHING')).toHaveLength(next > 0 ? 1 : 0);
   await engine.destroy();
+});
+
+test('keeps startup requests when hls.js restarts loading before the first segment is buffered', async () => {
+  const start = async () => {
+    const engine = new HlsEngine();
+    await engine.preload({ default: FakeHls } as any);
+    engine.attach(document.createElement('video'));
+    await engine.load({ src: 'film.m3u8' });
+    const hls = FakeHls.instances.at(-1)!;
+    // The engine wraps startLoad on the instance, so keep the library's own method reachable.
+    return { engine, hls, frag: { type: 'main', sn: 0, level: 0 }, restarts: () => FakeHls.restarts.get(hls)! };
+  };
+  const { engine, hls, frag, restarts } = await start();
+  hls.startLoad(-1);
+  hls.startLoad(0);
+  expect(restarts()).toHaveBeenCalledTimes(2);
+
+  hls.fire('FRAG_LOADING', { frag });
+  hls.startLoad(0);
+  expect(restarts()).toHaveBeenCalledTimes(2);
+  expect(hls.resumeBuffering).toHaveBeenCalledOnce();
+  hls.startLoad(30);
+  hls.loadingEnabled = false;
+  hls.startLoad(0);
+  expect(restarts()).toHaveBeenCalledTimes(4);
+  await engine.destroy();
+
+  for (const [event, data] of [['FRAG_BUFFERED', { frag }], ['MEDIA_DETACHING', {}],
+    ['ERROR', { fatal: true, type: 'networkError', details: 'fragLoadError' }]] as const) {
+    const next = await start();
+    next.hls.fire('FRAG_LOADING', { frag });
+    next.hls.fire(event, data);
+    next.restarts().mockClear();
+    next.hls.startLoad(0);
+    expect(next.restarts(), event).toHaveBeenCalledOnce();
+    await next.engine.destroy();
+  }
 });

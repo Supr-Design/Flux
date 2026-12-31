@@ -316,6 +316,24 @@ export class HlsEngine implements IEngine {
         this.hls.on(HlsCtor.Events.BUFFER_CODECS, init.stop);
         this.hls.on(HlsCtor.Events.DESTROYING, init.stop);
       }
+      // Before the first segment is buffered, the interstitials controller in hls.js can misread the
+      // buffer position and restart loading from zero. That cancels startup requests already under way.
+      const hls = this.hls;
+      const startLoad = hls.startLoad;
+      let starting = true;
+      hls.startLoad = (position = -1, skipSeek?: boolean) => {
+        if (starting && firstFragRequested && hls.loadingEnabled && position === 0 && this.video?.currentTime === 0) {
+          hls.resumeBuffering();
+          return;
+        }
+        startLoad.call(hls, position, skipSeek);
+      };
+      hls.on(HlsCtor.Events.MEDIA_DETACHING, () => { starting = false; });
+      hls.on(HlsCtor.Events.ERROR, (_: unknown, data: any) => { if (data?.fatal) starting = false; });
+      hls.on(HlsCtor.Events.FRAG_BUFFERED, (_: unknown, data: any) => {
+        if (data?.frag?.type === 'main') starting = false;
+      });
+
       this.hls.loadSource(source.src);
       this.hls.attachMedia(this.video!);
       if (startupMode === 'fast-first-frame' || startupProfile === 'fast') {
