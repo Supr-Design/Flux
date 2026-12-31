@@ -54,3 +54,14 @@ test('restores active playback on reattach unless the viewer has paused', () => 
   video.dispatchEvent(new Event('canplay'));
   expect(play).toHaveBeenCalledOnce();
 });
+
+test('skips aliases of an expired stream and keeps distinct signed backup URLs', () => {
+  const recovery = new NetworkRecovery();
+  const retry = vi.fn();
+  recovery.reset({ src: 'https://origin.test:443/x?token=a', fallbackSrcs: [
+    'https://origin.test/x?token=a#again', 'https://origin.test/x?token=b', 'https://origin.test/x?token=b#again'
+  ] });
+  expect(recovery.recover(410, retry)).toBe(true);
+  expect(retry).toHaveBeenCalledExactlyOnceWith('https://origin.test/x?token=b');
+  expect(recovery.recover(410, retry)).toBe(false);
+});

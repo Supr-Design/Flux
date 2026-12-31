@@ -32,19 +32,25 @@ export class NetworkRecovery {
     this.resume = undefined;
     this.mirrors = [];
     if (!source?.fallbackSrcs || source.drm) return;
-    const seen = new Set([source.src]);
+    // URL fragments never reach the CDN. Treat aliases of the same
+    // request as a single attempt, preserving any signed query exactly.
+    const seen = new Set([source.src.split('#')[0]]);
+    try {
+      seen.add(new URL(source.src, typeof document === 'undefined' ? undefined : document.baseURI).href.split('#')[0]);
+    } catch { /* Invalid primary URLs should not prevent a valid fallback. */ }
     for (const src of source.fallbackSrcs) {
       try {
         const url = new URL(src);
-        if (url.protocol !== 'https:' || url.username || url.password || seen.has(url.href)) continue;
-        seen.add(url.href);
+        const key = url.href.split('#')[0];
+        if (url.protocol !== 'https:' || url.username || url.password || seen.has(key)) continue;
+        seen.add(key);
         this.mirrors.push(url.href);
       } catch { /* Ignore invalid backup URLs. */ }
     }
   }
 
   recover(status: number | undefined, retry: (mirror?: string) => void) {
-    if (status && status < 500 && ![404, 408, 429].includes(status)) return false;
+    if (status && status < 500 && ![404, 408, 410, 429].includes(status)) return false;
     if (typeof window !== 'undefined' && navigator.onLine === false) {
       if (!this.resume) {
         this.resume = () => {
