@@ -275,7 +275,7 @@ export class HlsEngine implements IEngine {
                 this.hls.levels.every((l: any) => l.height > 0 && l.height <= 720 && l.bitrate <= 3000000)) {
               this.hls.config.enableWorker = false;
             }
-            init.receive(this.hls, ctx, bytes);
+            if (bytes) init.receive(this.hls, ctx, bytes);
           }, parallel, ranges)
         : undefined;
       this.hint = preload?.preview;
@@ -518,7 +518,8 @@ export class HlsEngine implements IEngine {
           const target = hls.levels[next];
           const bitrate = target?.maxBitrate || target?.bitrate;
           const range = seconds && next >= frag.level && bitrate > 0 && next <= hls.maxAutoLevel
-            ? replacementRange(bufferedVideo.values(), frag, video.currentTime, seconds, video.playbackRate, bitrate, next < hls.maxAutoLevel) : undefined;
+            ? replacementRange(bufferedVideo.values(), frag, video.currentTime, seconds, video.playbackRate, bitrate,
+                next < hls.maxAutoLevel, next === frag.level) : undefined;
           if (range && (this.getBufferedAheadSeconds() ?? 0) >= range.endOffset - video.currentTime - 0.1 &&
               replacements.allow(next, range.endOffset - range.startOffset + 0.5, bitrate)) {
             for (const [sn, old] of bufferedVideo) if (old.end > range.startOffset && old.start < range.endOffset) bufferedVideo.delete(sn);

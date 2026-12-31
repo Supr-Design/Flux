@@ -59,3 +59,11 @@ test('spends less on temporary quality than on the highest allowed rendition', (
   expect(replacementRange(low, frag(10, 1), 1, 1, 1, 800000, true)?.startOffset).toBe(28.5);
   expect(replacementRange(low, frag(10, 1), 1, 1, 1, 800000)?.startOffset).toBe(24.5);
 });
+
+test('only a confirmed fast top rendition can replace additional video', () => {
+  const range = (seconds: number, confirmed: boolean) =>
+    replacementRange(low, frag(8, 2), 0, seconds, 1, 800000, false, confirmed);
+  expect(range(1, true)?.startOffset).toBe(12.5);
+  expect(range(1.1, true)?.startOffset).toBe(16.5);
+  expect(range(1, false)?.startOffset).toBe(16.5);
+});

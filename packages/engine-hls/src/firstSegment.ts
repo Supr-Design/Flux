@@ -30,7 +30,7 @@ function sliceRange(data: Success, ctx: Context): Success {
 /** Overlap the first clear fMP4 request per track with EXT-X-MAP. Use the engine's own
  * loader and exact range semantics, even when the CDN disables caching. */
 export function firstSegmentLoader(Base: any, details: (level: number, track: string) => any,
-  onMap?: (ctx: Context, data: Uint8Array) => void, parallel = true, ranges?: Map<string, EarlyHlsRange>): { FirstLoader: new (config: HlsConfig) => any; clear: () => void; preview: (level: number, time: number) => void } {
+  onMap?: (ctx: Context, data?: Uint8Array) => void, parallel = true, ranges?: Map<string, EarlyHlsRange>): { FirstLoader: new (config: HlsConfig) => any; clear: () => void; preview: (level: number, time: number) => void } {
   const attempted = new Set<string>();
   const requests = new Map<string, Pending>();
 
@@ -160,7 +160,9 @@ export function firstSegmentLoader(Base: any, details: (level: number, track: st
         offset += value.length;
         if (previous < init.rangeEnd! && offset >= init.rangeEnd!) {
           if (range && !control.signal.aborted) {
-            onMap?.(init, bytes.slice(0, init.rangeEnd));
+            // If the whole fragment arrived together, normal demuxing can
+            // initialize MSE immediately. Avoid a second initialization append.
+            onMap?.(init, offset < end ? bytes.slice(0, init.rangeEnd) : undefined);
           }
           completeMap(sliceRange(snapshot(), init));
         }

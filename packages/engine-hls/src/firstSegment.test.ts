@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 import type { HlsConfig } from 'hls.js';
 import { firstSegmentLoader } from './firstSegment';
 
-function fixture(live = false, encrypted = false, sameFile = false, url = 'movie.mp4', parallel = true, end = 400) {
+function fixture(live = false, encrypted = false, sameFile = false, url = 'movie.mp4', parallel = true, end = 400, onMap = vi.fn()) {
   const init = { type: 'main', sn: 'initSegment', level: 0 };
   const frag = { type: 'main', sn: 0, url, initSegment: init, encrypted,
     byteRangeStartOffset: 200, byteRangeEndOffset: end };
@@ -14,7 +14,7 @@ function fixture(live = false, encrypted = false, sameFile = false, url = 'movie
     destroy() { destroy(); }
     stats = {};
   }
-  const { FirstLoader, clear } = firstSegmentLoader(Base, () => ({ live, fragments: [frag] }), undefined, parallel);
+  const { FirstLoader, clear } = firstSegmentLoader(Base, () => ({ live, fragments: [frag] }), onMap, parallel);
   const next = () => new FirstLoader({} as HlsConfig);
   const onSuccess = vi.fn();
   next().load({ frag: init, url: sameFile ? url : 'init.mp4', rangeStart: 0, rangeEnd: 100 }, {}, { onSuccess });
@@ -69,6 +69,20 @@ test.each([[200, 400], [206, 399]])('rejects unexpected combined responses (%i, 
   await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
   expect(load.mock.calls[1][0]).toMatchObject({ rangeStart: 0, rangeEnd: 100 });
   expect(onSuccess).not.toHaveBeenCalled();
+});
+
+test('a complete response needs no extra decoder setup', async () => {
+  const onMap = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array(400), {
+    status: 206, headers: { 'Content-Range': 'bytes 0-399/800' }
+  })));
+  try {
+    const { onSuccess } = fixture(false, false, true, 'https://example.org/movie.mp4', true, 400, onMap);
+    await vi.waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+    expect(onMap).toHaveBeenCalledWith(expect.anything(), undefined);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('streams a complete initialization map before the media range finishes', async () => {
