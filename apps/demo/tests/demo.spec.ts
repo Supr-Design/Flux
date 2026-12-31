@@ -341,6 +341,35 @@ for (const rejected of [false, true]) {
   });
 }
 
+test('shows the build commit and compares it with npm and main on request', async ({ page }) => {
+  let requests = 0;
+  let online = false;
+  await page.route(/registry\.npmjs\.org|api\.github\.com/, async route => {
+    requests++;
+    if (!online) return route.abort();
+    await route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: route.request().url().includes('npmjs') ? { version: '0.0.1' } : {
+        sha: 'f'.repeat(40), commit: { message: 'Newest <b>change</b>\n\nBody', committer: { date: '2026-12-31T00:00:00Z' } }
+      }
+    });
+  });
+  const build = page.locator('#buildInfo');
+  await expect(build.locator('[data-build="sha"]')).toHaveText(/^[0-9a-f]{7}$/);
+  await expect(build.locator('[data-build="message"]')).not.toBeEmpty();
+  expect(requests).toBe(0);
+
+  await build.locator('summary').click();
+  await expect(build.locator('[data-build="npm"]')).toContainText('Couldn\'t check');
+  await expect(build.locator('[data-build="main"]')).toContainText('Couldn\'t check');
+  online = true;
+  await build.locator('summary').click();
+  await build.locator('summary').click();
+  await expect(build.locator('[data-build="npm"]')).toContainText('0.0.1 · this site was built from');
+  await expect(build.locator('[data-build="main"]')).toContainText('fffffff Newest <b>change</b>');
+  await expect(build.locator('[data-build="main"]')).toContainText('different from this site');
+});
+
 test('Pages lab keeps Run disabled until its script has loaded', async ({ page }) => {
   test.skip(!process.env.FLUX_DEMO_URL, 'The combined lab is part of the production build');
   let release = () => {};

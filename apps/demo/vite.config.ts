@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import * as path from 'path';
@@ -5,7 +6,24 @@ import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+const git = (...args: string[]) => {
+  try {
+    return execFileSync('git', args, { cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return '';
+  }
+};
+const { version } = JSON.parse(readFileSync(new URL('../../distribution/npm/manifest.json', import.meta.url), 'utf8'));
+const [sha = '', date = '', message = ''] = git('log', '-1', '--format=%H%n%cI%n%s').split('\n');
+const ahead = git('rev-list', '--count', `v${version}..HEAD`);
+const build = {
+  sha, date, message, version,
+  ahead: ahead ? Number(ahead) : null,
+  dirty: !!git('status', '--porcelain', '--untracked-files=no')
+};
+
 export default defineConfig({
+  define: { __FLUX_BUILD__: JSON.stringify(build) },
   plugins: [{
     name: 'flux-distribution-licenses',
     generateBundle() {

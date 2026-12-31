@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # The studio shows its commit and how far it is ahead of the npm tag.
       - uses: actions/setup-node@v5
         with:
           node-version: 22

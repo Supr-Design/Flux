@@ -3,6 +3,9 @@ import type { PlayerSource } from '@flux/core';
 import '@flux/ui-default/styles/player.css';
 
 import { examples } from './films';
+import { showBuildInfo } from './buildInfo';
+
+showBuildInfo(document.querySelector<HTMLDetailsElement>('#buildInfo')!);
 
 const sourceInput = document.getElementById('sourceUrl') as HTMLInputElement;
 const presetSelect = document.getElementById('presetSelect') as HTMLSelectElement;
