@@ -7,7 +7,7 @@ const KEEP_SECONDS = 20;
  * Once a better segment has arrived with time to spare, find the lower-quality video between a
  * safe cushion and that segment so it can be fetched again.
  */
-export function replacementRange(buffered: Iterable<Fragment>, better: Fragment, currentTime: number, seconds: number, rate = 1, bitrate = 0) {
+export function replacementRange(buffered: Iterable<Fragment>, better: Fragment, currentTime: number, seconds: number, rate = 1, bitrate = 0, intermediate = false) {
   const { duration, level, start: limit } = better;
   // Refilling must run at least twice as fast as playback.
   if (!(rate > 0) || !(seconds > 0) || seconds * rate * 2 > duration) return;
@@ -20,7 +20,7 @@ export function replacementRange(buffered: Iterable<Fragment>, better: Fragment,
   for (const frag of stale.reverse()) {
     if (frag.level >= level || frag.cc !== better.cc || frag.end > boundary || boundary - frag.end > 0.05) break;
     const span = limit - frag.start;
-    if (span > 16 || span * bitrate > 4 * 1024 * 1024 * 8) break;
+    if (span > (intermediate ? 12 : 16) || span * bitrate > 4 * 1024 * 1024 * 8) break;
     from = frag;
     boundary = frag.start;
   }

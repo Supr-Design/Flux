@@ -471,8 +471,16 @@ export class HlsEngine implements IEngine {
               frag.level < hls.maxAutoLevel && hls.nextAutoLevel === frag.level) {
             const next = hls.levels[frag.level + 1];
             if ((next?.maxBitrate || next?.bitrate) <= decision.recoveryBudget) {
-              hls.nextAutoLevel = frag.level + 1;
-              this.emit('telemetry', { name: 'abr_recovery', at: Date.now(), data: { from: frag.level, to: frag.level + 1 } });
+              // Avoid replacing the same buffered video twice on a strong recovery.
+              const higher = hls.levels[frag.level + 2];
+              // Leave extra headroom for variable segment sizes. A marginal
+              // two-level jump can delay replacement of the low-quality reserve.
+              const skip = decision.deadline >= Math.max(24, 5 * frag.duration) &&
+                frag.level + 2 <= hls.maxAutoLevel && upgradeAggression !== 'low' && !connection?.saveData &&
+                (higher?.maxBitrate || higher?.bitrate) * 1.5 <= decision.recoveryBudget;
+              const to = frag.level + (skip ? 2 : 1);
+              hls.nextAutoLevel = to;
+              this.emit('telemetry', { name: 'abr_recovery', at: Date.now(), data: { from: frag.level, to } });
             }
           }
           if (decision?.downgrade && !video.paused && video.currentTime > 0.5 && hls.autoLevelEnabled
@@ -509,7 +517,7 @@ export class HlsEngine implements IEngine {
           const target = hls.levels[next];
           const bitrate = target?.maxBitrate || target?.bitrate;
           const range = seconds && next >= frag.level && bitrate > 0 && next <= hls.maxAutoLevel
-            ? replacementRange(bufferedVideo.values(), frag, video.currentTime, seconds, video.playbackRate, bitrate) : undefined;
+            ? replacementRange(bufferedVideo.values(), frag, video.currentTime, seconds, video.playbackRate, bitrate, next < hls.maxAutoLevel) : undefined;
           if (range && (this.getBufferedAheadSeconds() ?? 0) >= range.endOffset - video.currentTime - 0.1 &&
               replacements.allow(next, range.endOffset - range.startOffset + 0.5, bitrate)) {
             for (const [sn, old] of bufferedVideo) if (old.end > range.startOffset && old.start < range.endOffset) bufferedVideo.delete(sn);

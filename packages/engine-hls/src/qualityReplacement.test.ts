@@ -54,3 +54,8 @@ test('shortens the protected window only with ample throughput at normal speed',
   expect(replacementRange(low, frag(8, 1), 0, 1)?.startOffset).toBe(16.5);
   expect(replacementRange(low, frag(8, 1), 0, 1.5)?.startOffset).toBe(20.5);
 });
+
+test('spends less on temporary quality than on the highest allowed rendition', () => {
+  expect(replacementRange(low, frag(10, 1), 1, 1, 1, 800000, true)?.startOffset).toBe(28.5);
+  expect(replacementRange(low, frag(10, 1), 1, 1, 1, 800000)?.startOffset).toBe(24.5);
+});
