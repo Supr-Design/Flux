@@ -20,19 +20,19 @@ export default defineConfig({
     lib: {
       entry: resolve(__dirname, playback ? 'src/playback.ts' : 'src/browser.ts'),
       name: 'Flux',
-      formats: playback ? ['es'] : ['es', 'umd'],
       fileName: (format) => playback ? 'playback.js' : `flux-player.${format}.js`
     },
     rollupOptions: {
-      output: {
+      // Keep shared core code in the entry so loading an engine does not
+      // have to wait for a second static import on a cold connection.
+      preserveEntrySignatures: 'allow-extension',
+      output: [{
+        format: 'es',
         minify: true,
-        assetFileNames: (assetInfo) => {
-          if (assetInfo.name?.endsWith('.css')) {
-            return 'styles.css';
-          }
-          return 'assets/[name]-[hash][extname]';
-        }
-      }
+        codeSplitting: {
+          groups: [{ name: 'player', test: /[/\\]packages[/\\]player[/\\]src[/\\](browser|playback)\.ts$/ }]
+        },
+      }, ...(playback ? [] : [{ format: 'umd' as const, name: 'Flux', minify: true, codeSplitting: false }])]
     }
   }
 });
