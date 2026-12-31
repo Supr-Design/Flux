@@ -294,6 +294,11 @@ const player = createPlayer('#player', {
 let devtoolsVisible = devtoolsToggle.checked;
 player.setDevtoolsVisible?.(devtoolsVisible);
 
+const inspector = stateDump.closest('details')!;
+inspector.addEventListener('toggle', () => {
+  if (inspector.open) stateDump.textContent = JSON.stringify(player.getState(), null, 2);
+});
+
 const updateStatus = () => {
   const state = player.getState();
   if (document.getElementById('player')!.hidden) {
@@ -305,6 +310,16 @@ const updateStatus = () => {
   choices(audio, state.availableAudioTracks.map(t => [t.id, t.label]), state.availableAudioTracks.find(t => t.selected)?.id ?? state.selectedAudioTrack);
   choices(captions, state.availableSubtitles.length ? [['off', 'Off'], ...state.availableSubtitles.map(t => [t.id, t.label] as [string, string])] : [], state.selectedSubtitle ?? 'off');
   const video = document.querySelector<HTMLVideoElement>('.flux-player-video');
+  const picture = document.querySelector<HTMLOutputElement>('#picture')!;
+  const decoded = video?.videoHeight ? video.videoWidth + ' × ' + video.videoHeight : 'Waiting for frames';
+  if (picture.value !== decoded) picture.value = decoded;
+  if (state.source?.src === examples[active]?.source.src && examples[active]?.source.drm && video?.mediaKeys && !video.paused && video.currentTime > 0) signal.value = 'MediaKeys attached · Encrypted film playing';
+  if (statusPlayback.textContent !== state.status) {
+    statusPlayback.className = `status-pill state-${state.status}`;
+    statusPlayback.textContent = state.status;
+  }
+  if (document.getElementById('pane-analytics')!.hidden) return;
+  if (inspector.open) stateDump.textContent = JSON.stringify(state, null, 2);
   let ahead = 0;
   if (video) {
     for (let i = 0; i < video.buffered.length; i++) {
@@ -317,14 +332,6 @@ const updateStatus = () => {
   reserveMeter.max = Math.max(48, Math.ceil(ahead));
   reserveMeter.value = ahead;
   reserveValue.value = video?.readyState ? ahead.toFixed(1) + ' s' : 'Waiting for media';
-  const picture = document.querySelector<HTMLOutputElement>('#picture')!;
-  picture.value = video?.videoHeight ? video.videoWidth + ' × ' + video.videoHeight : 'Waiting for frames';
-  if (state.source?.src === examples[active]?.source.src && examples[active]?.source.drm && video?.mediaKeys && !video.paused && video.currentTime > 0) signal.value = 'MediaKeys attached · Encrypted film playing';
-  stateDump.innerText = JSON.stringify(state, null, 2);
-
-  statusPlayback.className = `status-pill state-${state.status}`;
-  statusPlayback.innerText = state.status;
-
   const durationText = state.isLive ? 'live' : Number.isFinite(state.duration) ? formatTime(state.duration) : '—';
   statusTime.innerText = `${formatTime(state.currentTime)} / ${durationText}`;
   statusQuality.innerText = String(state.selectedQuality ?? 'auto');
@@ -336,7 +343,6 @@ const updateStatus = () => {
   statusSubtitle.innerText = selectedSubtitle?.label || (state.selectedSubtitle ?? 'off');
 
   statusLive.innerText = state.isLive ? (state.isDvr ? 'LIVE + DVR' : 'LIVE') : 'VOD';
-  pulsePanel(statusCard);
 };
 
 let latestLoad = 0;
@@ -550,6 +556,7 @@ function selectTool(selected: HTMLButtonElement) {
     tab.tabIndex = active ? 0 : -1;
     document.getElementById(tab.getAttribute('aria-controls')!)!.hidden = !active;
   }
+  if (selected.id === 'tool-analytics') updateStatus();
 }
 toolTabs.forEach((tab, index) => {
   tab.addEventListener('click', () => selectTool(tab));
