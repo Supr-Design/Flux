@@ -242,6 +242,31 @@ test('an early Play click survives a delayed HLS engine download', async ({ page
   if (process.env.FLUX_DEMO_URL) expect(blocked).toBe(true);
 });
 
+for (const format of ['hls', 'dash']) {
+  test(`single-rendition ${format} consumes each early media range once`, async ({ page }) => {
+    await page.goto('about:blank');
+    const hls = format === 'hls';
+    const ranges: string[] = [];
+    await page.route(hls ? '**/films/sintel/master.m3u8' : '**/films/sintel/trailer.mpd', async route => {
+      const url = new URL(hls ? 'matched.m3u8' : 'matched.mpd', route.request().url());
+      const response = await route.fetch({ url: url.href });
+      await route.fulfill({ response, body: (await response.text()).replaceAll('.mp4</BaseURL>', '.mp4?single</BaseURL>') });
+    });
+    page.on('request', request => {
+      if (!/\/(v240|Stereo)\.mp4/.test(request.url()) || (!hls && !request.url().endsWith('?single'))) return;
+      const range = request.headers().range;
+      if (/^bytes=(0|956|1076)-/.test(range)) ranges.push(range);
+    });
+    await page.goto('./', { waitUntil: 'domcontentloaded' });
+    if (!hls) await page.getByRole('button', { name: /MPEG-DASH/ }).click();
+    await page.locator('.flux-player-big-play').click();
+    await expect.poll(() => page.locator('#player .flux-player-video')
+      .evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(0.2);
+    expect(ranges.sort()).toEqual(hls ? ['bytes=0-59672', 'bytes=0-64454'] :
+      ['bytes=0-1075', 'bytes=0-955', 'bytes=1076-59672', 'bytes=956-64454']);
+  });
+}
+
 test('HLS requests one combined startup range per track', async ({ page }) => {
   await page.goto('about:blank'); // Stop the previous player before intercepting requests.
   const startRanges: string[] = [];
