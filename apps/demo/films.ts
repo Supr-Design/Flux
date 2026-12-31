@@ -98,10 +98,11 @@ export const examples: Record<string, Example> = {
     label: "Multilingual DASH",
     detail: "Tears of Steel · Alternate tracks",
     guide:
-      "Switch the audio adaptation between English, Australian English and Estonian. Compare the English, Chinese, Dutch, Russian and Spanish subtitle tracks in Axinom’s public DASH test vector.",
+      "This example prefers H.264 video. Switch audio between English, Australian English and Estonian. Compare the English, Chinese, Dutch, Russian and Spanish subtitle tracks in Axinom’s public DASH test vector.",
     source: {
       title: "Tears of Steel",
       src: "https://media.axprod.net/TestVectors/v7-Clear/Manifest.mpd",
+      preferredVideoCodec: "avc",
     },
   },
   playready: {
