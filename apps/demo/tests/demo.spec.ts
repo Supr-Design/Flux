@@ -341,6 +341,18 @@ for (const rejected of [false, true]) {
   });
 }
 
+test('Pages lab keeps Run disabled until its script has loaded', async ({ page }) => {
+  test.skip(!process.env.FLUX_DEMO_URL, 'The combined lab is part of the production build');
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/benchmarks\/assets\/.*\.js/, async route => { await held; await route.continue(); });
+  await page.goto('./benchmarks/', { waitUntil: 'commit' });
+  await expect(page.locator('#runBtn')).toBeDisabled();
+  release();
+  await expect(page.locator('#runBtn')).toBeEnabled();
+  await expect(page.locator('#status')).toHaveText('Ready to measure');
+});
+
 test('Pages lab measures both streaming engines and exports results', async ({ page }) => {
   test.skip(!process.env.FLUX_DEMO_URL, 'The combined lab is part of the production build');
   await page.getByRole('link', { name: /Compare player speeds/ }).click();

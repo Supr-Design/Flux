@@ -171,10 +171,16 @@ declare global {
 }
 
 // Load all player code before enabling timing. No media or engine instances are warmed here.
-runBtn.disabled = true;
-await Promise.all([
-  import('@flux/engine-hls'), import('@flux/engine-dash'), import('hls.js'), import('dashjs')
-]);
+// The page starts with Run disabled, so a click cannot be lost while this script loads.
+try {
+  await Promise.all([
+    import('@flux/engine-hls'), import('@flux/engine-dash'), import('hls.js'), import('dashjs')
+  ]);
+} catch (error) {
+  statusEl.textContent = 'Could not load the players. Reload the page to try again.';
+  throw error;
+}
+statusEl.textContent = 'Ready to measure';
 runBtn.disabled = false;
 window.__fluxBenchmark = {
   runBenchmarks,
