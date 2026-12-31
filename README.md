@@ -71,27 +71,27 @@ await player.play();
 ## Build the standalone npm package
 
 From the checkout, run `npm ci` and `npm run pack:npm`. The latter builds the
-browser player and writes `dist/supr-design-flux-player-1.4.0.tgz`. Copy the
+browser player and writes `dist/supr-design-flux-player-1.4.1.tgz`. Copy the
 tarball into your app's `vendor/` directory and install it from the app root:
 
 ```sh
-npm install ./vendor/supr-design-flux-player-1.4.0.tgz
+npm install ./vendor/supr-design-flux-player-1.4.1.tgz
 ```
 
 This tarball contains the streaming engines, stylesheet, TypeScript declarations
-and license notices. The existing v1.4.0 GitHub release assets use the
+and license notices. The existing v1.4.1 GitHub release assets use the
 `@flux/player` import described below.
 
 ## Use a GitHub release in your website
 
 ### JavaScript app with npm and a bundler
 
-1. In your app, create a directory named `vendor/flux/v1.4.0/`. Under **Assets**, download **all ten** `flux-*-1.4.0.tgz` files and `SHA256SUMS.txt` into that directory. The player imports the other nine packages. [Flux v1.4.0 downloads](https://github.com/Supr-Design/Flux/releases/tag/v1.4.0)
+1. In your app, create a directory named `vendor/flux/v1.4.1/`. Under **Assets**, download **all ten** `flux-*-1.4.1.tgz` files and `SHA256SUMS.txt` into that directory. The player imports the other nine packages. [Flux v1.4.1 downloads](https://github.com/Supr-Design/Flux/releases/tag/v1.4.1)
 2. From the app directory containing your `package.json`, verify and install the archives together. Keep the tarballs at that path so collaborators and CI can reproduce the install.
 
    ```sh
-   (cd vendor/flux/v1.4.0 && shasum -a 256 -c SHA256SUMS.txt)
-   npm install ./vendor/flux/v1.4.0/*.tgz
+   (cd vendor/flux/v1.4.1 && shasum -a 256 -c SHA256SUMS.txt)
+   npm install ./vendor/flux/v1.4.1/*.tgz
    ```
 
 3. In a Vite app, put the player container in `index.html` and load the JavaScript entry point.
@@ -117,7 +117,7 @@ and license notices. The existing v1.4.0 GitHub release assets use the
 
 ### Plain HTML without npm
 
-Download `flux-player-1.4.0.tgz` and `flux-ui-default-1.4.0.tgz` from the same release. Extract `package/dist/flux-player.umd.js` from the player archive and `package/src/styles/player.css` from the UI archive. Serve both files under `vendor/flux/` in your website. Keep the license and third-party notices from the archives with your distribution.
+Download `flux-player-1.4.1.tgz` and `flux-ui-default-1.4.1.tgz` from the same release. Extract `package/dist/flux-player.umd.js` from the player archive and `package/src/styles/player.css` from the UI archive. Serve both files under `vendor/flux/` in your website. Keep the license and third-party notices from the archives with your distribution.
 
 ```html
 <link rel="stylesheet" href="./vendor/flux/player.css">
@@ -152,7 +152,7 @@ const player = createPlayer('#player-container', {
 
 ## Switching channels and preparing a seek
 
-These APIs are included in npm v1.4.0. Try them in the [playback studio](https://supr-design.github.io/Flux/). Start HLS streaming in the studio, then focus MPEG-DASH for a moment before selecting it. Analytics shows the continuous buffer in seconds, the requested target and the number of recovery requests. The decoded picture readout shows the result.
+These APIs are included in npm v1.4.1. Try them in the [playback studio](https://supr-design.github.io/Flux/). Start HLS streaming in the studio, then focus MPEG-DASH for a moment before selecting it. Analytics shows the continuous buffer in seconds, the requested target and the number of recovery requests. The decoded picture readout shows the result.
 
 Use `prepareChannel` when someone highlights a channel and `switchChannel` when they select it. Replace these example URLs with your own. Keep using `load` if you want to load without starting playback.
 
@@ -177,7 +177,7 @@ document.querySelector('#next').onclick = () => player.switchChannel(next);
 
 ## Playback only
 
-Install `@supr-design/flux-player@1.4.0` and use the `/playback` entry if you provide your own controls.
+Install `@supr-design/flux-player@1.4.1` and use the `/playback` entry if you provide your own controls.
 
 If you already have your own controls, use the smaller ESM entry. It mounts a video element and loads the streaming engine on demand. It leaves out the default interface, keyboard shortcuts, theme, analytics adapter and developer overlay. Keep the regular entry if you need those features.
 
@@ -313,8 +313,8 @@ You can create local-installable tarballs for `@flux/player` and its internal `@
 
 1. Open GitHub Actions and run `Release Player Bundle Tarballs`.
 2. Provide:
-  - `tag_name` (example: `v1.4.0`)
-  - `release_name` (example: `Flux v1.4.0`)
+  - `tag_name` (example: `v1.4.1`)
+  - `release_name` (example: `Flux v1.4.1`)
   - optional `prerelease`
 3. Use a new tag. The workflow stamps the tarballs and internal dependency versions from that tag, builds the workspace, packs `packages/player` and all internal dependencies required by `@flux/player`, and uploads all `.tgz` files plus `SHA256SUMS.txt` to the release.
 
