@@ -1,4 +1,4 @@
-import { matchesContentRange } from '@flux/core';
+import { type EarlyHlsRange, matchesContentRange } from '@flux/core';
 import type { FragmentLoaderContext, LoaderCallbacks, LoaderConfiguration, HlsConfig } from 'hls.js';
 
 type Context = FragmentLoaderContext;
@@ -30,7 +30,7 @@ function sliceRange(data: Success, ctx: Context): Success {
 /** Overlap the first clear fMP4 request per track with EXT-X-MAP. Use the engine's own
  * loader and exact range semantics, even when the CDN disables caching. */
 export function firstSegmentLoader(Base: any, details: (level: number, track: string) => any,
-  onMap?: (ctx: Context, data: Uint8Array) => void, parallel = true): { FirstLoader: new (config: HlsConfig) => any; clear: () => void; preview: (level: number, time: number) => void } {
+  onMap?: (ctx: Context, data: Uint8Array) => void, parallel = true, ranges?: Map<string, EarlyHlsRange>): { FirstLoader: new (config: HlsConfig) => any; clear: () => void; preview: (level: number, time: number) => void } {
   const attempted = new Set<string>();
   const requests = new Map<string, Pending>();
 
@@ -88,6 +88,8 @@ export function firstSegmentLoader(Base: any, details: (level: number, track: st
   }
 
   function clear() {
+    ranges?.forEach(range => range.control.abort());
+    ranges?.clear();
     dropHint();
     canPredict = false;
     for (const request of requests.values()) request.loader?.destroy();
@@ -122,17 +124,23 @@ export function firstSegmentLoader(Base: any, details: (level: number, track: st
   // initialize the decoder while the rest of the same HTTP response downloads.
   function streamMap(init: Context, media: Context, end: number, cfg: LoaderConfiguration,
     stats: Success[1]): Pending {
-    const control = new AbortController();
+    const candidate = ranges?.get(init.url);
+    ranges?.delete(init.url);
+    const early = candidate?.end === end ? candidate : undefined;
+    if (early) early.takeOwnership();
+    else candidate?.control.abort();
+    const control = early?.control ?? new AbortController();
     const cancel = () => control.abort();
     const loader = { abort: cancel, destroy: cancel };
     const timer = setTimeout(cancel, cfg.timeout || 10000);
     let completeMap!: (data: Success | null) => void;
     const result = new Promise<Success | null>(resolve => { completeMap = resolve; });
-    const started = performance.now();
+    const started = early?.started ?? performance.now();
     const download = async (): Promise<Success | null> => {
-      const response = await fetch(init.url, {
+      const response = early ? await early.response : await fetch(init.url, {
         headers: { Range: `bytes=0-${end - 1}` }, signal: control.signal
       });
+      if (!response) throw new Error('Unavailable startup range');
       const range = response.headers.get('Content-Range');
       if (response.status !== 206 || !response.body ||
           (range && !matchesContentRange(range, 0, end - 1))) throw new Error('Invalid range');

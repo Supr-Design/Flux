@@ -1,8 +1,10 @@
+import type { EarlyHlsRange } from '@flux/core';
 import type { LoaderCallbacks, LoaderConfiguration, PlaylistLoaderContext } from 'hls.js';
 
 type Result = {
   url: string; text: string; started: number; first: number;
   end: number; size: number; response: Response;
+  range?: EarlyHlsRange;
   playlists?: Map<string, MasterRequest>;
 };
 
@@ -10,7 +12,7 @@ export type MasterRequest = Promise<Result | null>;
 
 /** Consume a load-scoped request exactly once. All other requests, including
  * live refreshes, use the library loader. */
-export function manifestLoader(Base: any, src: string, request: MasterRequest): any {
+export function manifestLoader(Base: any, src: string, request: MasterRequest, ranges?: Map<string, EarlyHlsRange>): any {
   let available = true;
   let playlists: Map<string, MasterRequest> | undefined;
   return class extends Base {
@@ -40,6 +42,7 @@ export function manifestLoader(Base: any, src: string, request: MasterRequest): 
         this.stop?.();
         if (!result) return super.load(ctx, cfg, cb);
         if (master) playlists = result.playlists;
+        if (result.range) ranges?.set(result.range.url, result.range);
         this.stats.loaded = this.stats.total = result.size;
         Object.assign(this.stats.loading, { start: result.started, first: result.first, end: result.end });
         cb.onSuccess({ url: result.url, data: result.text, code: result.response.status },

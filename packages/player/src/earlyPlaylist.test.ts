@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { startupPlaylists } from './earlyPlaylist';
+import { firstPlaylistRange, startupPlaylists } from './earlyPlaylist';
 
 const url = 'https://cdn.example.test/show/master.m3u8';
 const master = `#EXTM3U
@@ -20,4 +20,19 @@ test('avoids extra requests for unrelated hosts, keys and media playlists', () =
   expect(startupPlaylists(master.replace('../low.m3u8', 'https://another.test/x'), url)).toHaveLength(1);
   expect(startupPlaylists(master + '\n#EXT-X-SESSION-KEY:METHOD=AES-128', url)).toEqual([]);
   expect(startupPlaylists('#EXTM3U\n#EXTINF:4,\na.ts', url)).toEqual([]);
+});
+
+test('limits early media to clear same-origin VOD with exact byte ranges', () => {
+  const media = `#EXTM3U
+#EXT-X-MAP:URI="movie.mp4",BYTERANGE="876@0"
+#EXTINF:4.000,
+#EXT-X-BYTERANGE:58597@1076
+movie.mp4
+#EXT-X-ENDLIST`;
+  expect(firstPlaylistRange(media, url)).toEqual({ url: 'https://cdn.example.test/show/movie.mp4', end: 59673 });
+  for (const other of [media.replace('#EXT-X-ENDLIST', ''), media.replace('58597', '1048576'),
+    media.replace('1076', '5000'), media.replace('1076', '875'), media.replace('movie', 'init'),
+    media.replaceAll('movie', 'https://other.test/movie'), media.replace('#EXTINF', '#EXT-X-KEY:METHOD=AES-128\n#EXTINF')]) {
+    expect(firstPlaylistRange(other, url)).toBeUndefined();
+  }
 });

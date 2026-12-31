@@ -4,7 +4,7 @@ import { replacementRange, ReplacementBudget } from './qualityReplacement';
 import { earlyInit } from './earlyInit';
 import { manifestLoader, type MasterRequest } from './manifestLoader';
 import { firstSegmentLoader } from './firstSegment';
-import type { BufferPolicy, IEngine, PlayerSource, EngineEvents } from '@flux/core';
+import type { BufferPolicy, EarlyHlsRange, IEngine, PlayerSource, EngineEvents } from '@flux/core';
 
 /**
  * Module-level bandwidth estimate cache.
@@ -263,6 +263,7 @@ export class HlsEngine implements IEngine {
       const parallel = !['slow-2g', '2g', '3g'].includes(connection?.effectiveType)
         && !(connection?.downlink > 0 && connection.downlink < 1.5);
       const init = earlyInit(this.chunkMetadata);
+      const ranges = new Map<string, EarlyHlsRange>();
       const preload = this.runtimeConfig.performance.firstSegmentPrefetch && !source.drm && !connection?.saveData
         ? firstSegmentLoader(HlsCtor.DefaultConfig.loader, (level, track) => track === 'audio'
           ? this.hls?.audioTracks[this.hls.audioTrack]?.details
@@ -275,12 +276,12 @@ export class HlsEngine implements IEngine {
               this.hls.config.enableWorker = false;
             }
             init.receive(this.hls, ctx, bytes);
-          }, parallel)
+          }, parallel, ranges)
         : undefined;
       this.hint = preload?.preview;
       const master = this.masterFor?.(source);
       this.hls = new HlsCtor({
-        ...(master ? { pLoader: manifestLoader(HlsCtor.DefaultConfig.loader, source.src, master) } : {}),
+        ...(master ? { pLoader: manifestLoader(HlsCtor.DefaultConfig.loader, source.src, master, ranges) } : {}),
         ...(preload ? { fLoader: preload.FirstLoader } : {}),
         enableWorker: true,
         capLevelOnFPSDrop: true,

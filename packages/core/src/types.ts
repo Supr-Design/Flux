@@ -286,6 +286,16 @@ export interface IEngine {
   off<K extends keyof EngineEvents>(event: K, cb: (payload: EngineEvents[K]) => void): void;
 }
 
+/** A bounded map + media request owned by one HLS load. End is exclusive. */
+export interface EarlyHlsRange {
+  url: string;
+  end: number;
+  started: number;
+  control: AbortController;
+  takeOwnership(): void;
+  response: Promise<Response | null>;
+}
+
 /** Startup data requested while the DASH library is still downloading. */
 export interface EarlyDash {
   manifest: Promise<{ url: string; text: string } | null>;
